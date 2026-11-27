@@ -2,16 +2,18 @@
 
 ## Platform
 
-Web workspace for desktop demonstrations, with layouts that also support phones and tablets.
+Ứng dụng web React và FastAPI phục vụ đồ án. Hỗ trợ desktop và bố cục màn hình hẹp; chạy local, không yêu cầu đăng nhập hay database.
 
 ## Product
 
-The workspace gives students, reviewers, and developers a way to submit a research question, follow parallel research tasks, and read a sourced report. The Machine Learning dashboard documents the planned classification stage and lets reviewers distinguish demonstration inputs from evaluation artifacts that are still missing.
+Người dùng nhập một yêu cầu nghiên cứu, xem các câu hỏi con và tiến độ Agent, đọc báo cáo có nguồn và tải Markdown. ML Dashboard trình bày kết quả thực nghiệm đã xuất từ Colab, tách rõ test với validation.
 
 ## Source of truth
 
-The Python pipeline currently uses an LLM to plan questions and assign roles, Deep Agents with concurrency capped at two, Tavily for web search, and a Research Lead to combine results and write reports. The README describes Jina embeddings and topic classification. The checked-out source contains neither integration nor an evaluation dataset, trained model, or metric export.
+`agent_service/src/pipeline.py` giữ luồng RunnableLambda: LLM lập kế hoạch, chuẩn bị nhiệm vụ, Jina embedding, SVM phân loại, tối đa hai Deep Agent nghiên cứu song song, gộp kết quả và Research Lead viết báo cáo. Mỗi nhánh giữ câu hỏi cụ thể và nhận hướng dẫn ưu tiên nguồn theo nhãn.
+
+`ML/ml_results/` chứa model SVM, cấu hình Jina v5 classification 1.024 chiều, vector train/validation/test, số lượng từng lớp và kết quả đánh giá. SVM Accuracy test 64,40%, Macro-F1 test 63,20%; chưa có artifact ANN.
 
 ## Experience commitments
 
-Use Vietnamese for task copy and the requested English navigation labels. Make the question the first action. Keep run identifiers and data provenance visible across the workspace, workflow, and report. Mark simulated processing and sample citations throughout. Keep the interface restrained and suited to inspecting evidence.
+Dùng tiếng Việt cho thao tác, giữ tên điều hướng English hiện có. Theo dõi cùng mã phiên trong Research, Workflow và Reports. Lịch sử lưu phía backend. Demo ghi rõ không gọi API và không giả nguồn web; số liệu ML và dự đoán mẫu đã embedding sử dụng artifact thật. Các API key chỉ ở backend.

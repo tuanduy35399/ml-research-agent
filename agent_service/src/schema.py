@@ -7,9 +7,10 @@ class Sub_Agent(BaseModel):
     agent_id: str = Field(description="ID cua sub-agent, Ex: sub_agent_1")
     role: str = Field(description="Vai tro chuyen gia duoc chi dinh")
     sub_query: str= Field(description="Cau hoi con can tim/ nghien cuu day du ngu canh")
+    english_query: str = Field(min_length=3, description="Bản tiếng Anh của sub_query, dùng để phân loại bằng model Yahoo")
 
 class ResearchPlan(BaseModel):
     original_question: str
     analysis: str
-    sub_tasks: list[Sub_Agent]
+    sub_tasks: list[Sub_Agent] = Field(min_length=1, max_length=3)
 

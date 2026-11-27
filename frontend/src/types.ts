@@ -1,5 +1,14 @@
 export type Status = 'waiting' | 'running' | 'done' | 'error';
 export type StageId = 'plan' | 'embedding' | 'classify' | 'agents' | 'report';
+export type RunMode = 'demo' | 'live';
+
+export interface Health {
+  status: string;
+  defaultMode: RunMode;
+  liveReady: boolean;
+  missingKeys: string[];
+  modelReady: boolean;
+}
 
 export interface Source {
   id: string;
@@ -12,6 +21,7 @@ export interface ResearchTask {
   id: string;
   topic: string;
   question: string;
+  englishQuestion?: string;
   role: string;
   summary: string;
   sourceIds: string[];
@@ -30,17 +40,6 @@ export interface ResearchReport {
   sources: Source[];
 }
 
-export interface ResearchRun {
-  id: string;
-  query: string;
-  title: string;
-  startedAt: number;
-  tasks: ResearchTask[];
-  report: ResearchReport;
-  simulateSearchError: boolean;
-  isExample: boolean;
-}
-
 export interface StepState {
   status: Status;
   elapsed: number | null;
@@ -54,7 +53,50 @@ export interface ResearchSnapshot {
   tasks: Record<string, { agent: StepState; search: StepState }>;
 }
 
-export interface ResearchService {
-  start(query: string, options?: { simulateSearchError?: boolean }): ResearchRun;
-  snapshot(run: ResearchRun, now: number): ResearchSnapshot;
+export interface ResearchRun {
+  id: string;
+  query: string;
+  title: string;
+  startedAt: number;
+  mode: RunMode;
+  tasks: ResearchTask[];
+  report: ResearchReport;
+  markdown: string;
+  error: string | null;
+  snapshot: ResearchSnapshot;
+}
+
+export interface MLMetric {
+  name: string;
+  accuracy: number;
+  macroF1: number;
+  trainSeconds: number;
+  predictSeconds: number;
+  validationMacroF1: number;
+  selected: boolean;
+}
+
+export interface MLOverview {
+  dataset: string;
+  revision: string;
+  embedding: { model: string; task: string; dimensions: number; normalized: boolean };
+  selectedModel: string;
+  distribution: { label: string; train: number; validation: number; test: number }[];
+  metrics: MLMetric[];
+  modelReady: boolean;
+  confusionMatrixUrl: string;
+  classificationReport: string;
+}
+
+export interface PredictionResult {
+  mode: RunMode | 'saved_sample';
+  model: string | null;
+  predictions: {
+    question: string;
+    topic_id: number;
+    topic: string;
+    actual_topic?: string;
+    vector: number[];
+    search_policy: string;
+  }[];
 }

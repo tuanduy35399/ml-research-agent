@@ -1,0 +1,207 @@
+"""Kiểm tra API, model Colab và luồng agent; không gọi dịch vụ có phí."""
+
+import json
+import re
+from types import SimpleNamespace
+from uuid import uuid4
+
+import numpy as np
+import pytest
+import requests
+from fastapi.testclient import TestClient
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableLambda
+from sklearn.metrics import accuracy_score
+
+from agent_service.src import api, ml_service, phases, pipeline, research_service, store
+from agent_service.src.schema import ResearchPlan, Sub_Agent
+from agent_service.src.settings import RESULTS_DIR
+
+
+@pytest.fixture(autouse=True)
+def isolated_files(monkeypatch, tmp_path):
+    monkeypatch.setattr(store, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(research_service, "REPORTS_DIR", tmp_path / "reports")
+    monkeypatch.setattr(api, "REPORTS_DIR", tmp_path / "reports")
+    monkeypatch.setenv("LANGSMITH_TRACING", "false")
+    monkeypatch.delenv("JINA_API_KEY", raising=False)
+    monkeypatch.delenv("JINA_AI_API_TOKEN", raising=False)
+
+
+@pytest.fixture
+def client():
+    with TestClient(api.app) as connection:
+        yield connection
+
+
+def test_real_colab_results_and_saved_prediction(client):
+    response = client.get("/api/ml/overview")
+    assert response.status_code == 200
+    overview = response.json()
+    assert overview["selectedModel"] == "SVM"
+    assert len(overview["distribution"]) == 10
+    assert sum(row["train"] for row in overview["distribution"]) == 8000
+    assert overview["metrics"][0]["accuracy"] == 0.644
+    classifier = ml_service.get_classifier()
+    with np.load(RESULTS_DIR / "embeddings.npz", allow_pickle=False) as saved:
+        predictions = classifier.model.predict(saved["X_test"])
+        assert accuracy_score(saved["y_test"], predictions) == 0.644
+    sample = client.get("/api/ml/sample").json()
+    assert sample["mode"] == "saved_sample"
+    assert len(sample["predictions"][0]["vector"]) == 8
+    assert client.get("/api/ml/confusion-matrix.png").headers["content-type"] == "image/png"
+
+
+def test_demo_end_to_end_and_persistent_report(client):
+    response = client.post("/api/research", json={
+        "query": "Phân tích tác động AI đối với giáo dục, y tế và kinh tế.", "mode": "demo",
+    })
+    assert response.status_code == 202
+    run_id = response.json()["id"]
+    run = client.get(f"/api/research/{run_id}").json()
+    assert run["snapshot"]["status"] == "done"
+    assert all(step["status"] == "done" for step in run["snapshot"]["stages"].values())
+    assert [task["topic"] for task in run["tasks"]] == ["Education & Reference", "Health", "Business & Finance"]
+    assert run["report"]["sources"] == []
+    assert "demo" in run["markdown"].lower()
+    assert len(client.get("/api/reports").json()) == 1
+    download = client.get(f"/api/research/{run_id}/report")
+    assert download.status_code == 200
+    assert download.text == run["markdown"]
+    assert store.get_run(run_id)["markdown"] == run["markdown"]
+    assert client.get("/api/research").json()[0]["id"] == run_id
+
+
+def test_validation_missing_keys_and_missing_run(client, monkeypatch):
+    assert client.post("/api/research", json={"query": "       "}).status_code == 422
+    assert client.post("/api/research", json={"query": "x" * 1201}).status_code == 422
+    assert client.post("/api/research", json={"query": "Một câu hỏi hợp lệ", "mode": "invalid"}).status_code == 422
+    monkeypatch.setattr(api, "missing_api_keys", lambda: ["JINA_API_KEY"])
+    response = client.post("/api/research", json={"query": "Một câu hỏi hợp lệ", "mode": "live"})
+    assert response.status_code == 503 and "JINA_API_KEY" in response.json()["detail"]
+    assert client.get(f"/api/research/{uuid4()}").status_code == 404
+    assert client.get("/api/research/not-a-uuid").status_code == 422
+    assert client.post("/api/ml/predict", json={"questions": ["   "]}).status_code == 422
+    assert client.post("/api/ml/predict", json={"questions": ["Question"], "mode": "live"}).status_code == 503
+    result = client.post("/api/ml/predict", json={"questions": ["How can teachers improve education?"], "mode": "demo"}).json()
+    assert result["mode"] == "demo" and result["model"] is None
+    assert result["predictions"][0]["vector"] == []
+
+
+def test_failed_background_run_is_visible(client, monkeypatch):
+    async def fail_demo(query, on_progress):
+        on_progress("plan", "running")
+        raise RuntimeError("Lỗi kiểm thử có chủ đích")
+
+    monkeypatch.setattr(research_service, "run_demo", fail_demo)
+    response = client.post("/api/research", json={"query": "Kiểm tra phiên nghiên cứu gặp lỗi"})
+    run_id = response.json()["id"]
+    run = client.get(f"/api/research/{run_id}").json()
+    assert run["snapshot"]["status"] == "error"
+    assert run["snapshot"]["stages"]["plan"]["status"] == "error"
+    assert run["error"] and not client.get("/api/reports").json()
+    assert client.get(f"/api/research/{run_id}/report").status_code == 409
+
+
+def test_server_restart_does_not_leave_run_processing_forever():
+    run = store.create_run("Một phiên đang chạy trước khi server tắt", "demo")
+    with TestClient(api.app) as client:
+        restored = client.get(f"/api/research/{run['id']}").json()
+        assert restored["snapshot"]["status"] == "error"
+        assert "khởi động lại" in restored["error"]
+
+
+class LocalTestModel(BaseChatModel):
+    """LLM giả lập chỉ trong test; Deep Agents và các bước pipeline vẫn chạy thật."""
+
+    @property
+    def _llm_type(self):
+        return "local-test-model"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def with_structured_output(self, schema, **kwargs):
+        plan = ResearchPlan(original_question="Câu hỏi gốc", analysis="Kế hoạch test", sub_tasks=[
+            Sub_Agent(agent_id="sub_agent_1", role="Chuyên gia pin", sub_query="Vì sao pin bị chai?", english_query="Why do batteries degrade?"),
+            Sub_Agent(agent_id="sub_agent_2", role="Chuyên gia kinh tế", sub_query="Lợi ích tái chế pin?", english_query="What are the economic benefits of battery recycling?"),
+        ])
+        return RunnableLambda(lambda value: plan)
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        is_lead = any("Các chuyên gia đã lưu dữ liệu" in str(message.content) for message in messages if message.type == "system")
+        searched = any(isinstance(message, ToolMessage) and message.name == "search_for_task" for message in messages)
+        written = any(isinstance(message, ToolMessage) and message.name == "write_file" for message in messages)
+        if is_lead and not written:
+            answer = AIMessage(content="", tool_calls=[{
+                "name": "write_file", "args": {
+                    "file_path": "/final_report.md",
+                    "content": "# Báo cáo test\n\n## Kết quả\n\nNguồn đã truy xuất: https://example.org/source\n",
+                }, "id": str(uuid4()), "type": "tool_call",
+            }])
+        elif is_lead:
+            answer = AIMessage(content="Đã lưu báo cáo vào file ảo.")
+        elif searched and not written:
+            system_text = " ".join(str(message.content) for message in messages if message.type == "system")
+            path = re.search(r"/researches/sub_agent_\d+\.md", system_text).group()
+            answer = AIMessage(content="", tool_calls=[{
+                "name": "write_file", "args": {"file_path": path, "content": "Kết quả nghiên cứu từ https://example.org/source"},
+                "id": str(uuid4()), "type": "tool_call",
+            }])
+        elif searched:
+            answer = AIMessage(content="Tóm tắt kết quả từ https://example.org/source")
+        else:
+            answer = AIMessage(content="", tool_calls=[{
+                "name": "search_for_task", "args": {"query": "battery research"},
+                "id": str(uuid4()), "type": "tool_call",
+            }])
+        return ChatResult(generations=[ChatGeneration(message=answer)])
+
+
+def test_live_pipeline_with_mocked_providers(client, monkeypatch):
+    monkeypatch.setattr(api, "missing_api_keys", lambda: [])
+    monkeypatch.setenv("JINA_API_KEY", "test-key")
+    model = LocalTestModel()
+    monkeypatch.setattr(pipeline, "get_llm", lambda: model)
+    monkeypatch.setattr(phases, "get_llm", lambda: model)
+    monkeypatch.setattr(phases, "research_web", SimpleNamespace(invoke=lambda args: {
+        "results": [{"url": "https://example.org/source", "title": "Battery research", "content": "Evidence"}],
+    }))
+    with np.load(RESULTS_DIR / "embeddings.npz", allow_pickle=False) as saved:
+        vector = saved["X_test"][0].tolist()
+    payloads = []
+
+    def jina_response(url, headers, data, timeout):
+        payload = json.loads(data)
+        payloads.append(payload)
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps({"data": [
+            {"index": index, "embedding": vector} for index in range(len(payload["input"]))
+        ]}).encode()
+        return response
+
+    monkeypatch.setattr(requests, "post", jina_response)
+    response = client.post("/api/research", json={"query": "Nghiên cứu về pin và lợi ích của tái chế pin", "mode": "live"})
+    run = client.get(f"/api/research/{response.json()['id']}").json()
+    assert run["snapshot"]["status"] == "done", run["error"]
+    assert run["mode"] == "live" and len(run["tasks"]) == 2
+    assert len(payloads) == 1 and payloads[0]["task"] == "classification"
+    assert payloads[0]["input"] == ["Why do batteries degrade?", "What are the economic benefits of battery recycling?"]
+    assert run["report"]["sources"][0]["url"] == "https://example.org/source"
+    assert all(task["sourceIds"] == ["source-1"] for task in run["tasks"])
+    assert "Báo cáo test" in run["markdown"]
+
+
+def test_extract_report_uses_tool_content_before_confirmation_message():
+    written = "# Nội dung báo cáo đầy đủ\n\nKết quả nghiên cứu."
+    result = {"messages": [
+        AIMessage(content="", tool_calls=[{
+            "name": "create_report", "args": {"content": written, "name_file": "report"},
+            "id": "save-report", "type": "tool_call",
+        }]),
+        AIMessage(content="Đã lưu báo cáo thành công."),
+    ]}
+    assert phases.extract_final_report(result) == written

@@ -1,123 +1,171 @@
 import { ArrowRight, ChartNoAxesColumnIncreasing, Database, FlaskConical, FunctionSquare, GitBranch, Info, ListFilter, Network, SlidersHorizontal, Target } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { dataset, models, trainingStages } from '../data/mlExamples';
-import { previewPrediction } from '../services/mlService';
+import { useEffect, useState, type FormEvent } from 'react';
+import { trainingStages } from '../data/mlExamples';
+import { mlService } from '../services/mlService';
+import type { MLOverview, PredictionResult, RunMode } from '../types';
 import { PageHeading } from './shared';
 
-const sample = 'AI có thể hỗ trợ giáo viên thiết kế bài giảng như thế nào?';
-const metrics = ['Accuracy', 'Precision', 'Recall', 'Macro-F1', 'Training Time'];
+const sample = 'How can AI help teachers design lessons?';
 const trainingIcons = [Database, ListFilter, GitBranch, Network, FlaskConical, SlidersHorizontal, Target, ArrowRight];
-const predictionRoute: Record<string, string> = {
-  'Giáo dục': 'Agent nghiên cứu giáo dục',
-  'Y tế': 'Agent nghiên cứu y tế',
-  'Kinh tế': 'Agent nghiên cứu kinh tế',
-  'Công nghệ': 'Agent nghiên cứu công nghệ',
-  'Khác': 'Agent đánh giá phạm vi',
-};
+const percent = (value: number) => `${(value * 100).toFixed(2)}%`;
 
-function Vector({ values }: { values: string[] }) {
-  return <><span className="sr-only">Vector minh họa: {values.join(', ')}</span><code className="vector" aria-hidden="true"><span>[</span>{values.map((value, index) => <span className="vector-value" key={index}>{value}</span>)}<span>… ]</span></code></>;
+function Vector({ values }: { values: number[] }) {
+  return <code className="vector">[{values.map((value) => value.toFixed(4)).join(', ')} …]</code>;
 }
 
 function TrainingPipeline() {
   const [active, setActive] = useState(0);
   const selected = trainingStages[active];
   return <section className="training-section" aria-labelledby="training-title">
-    <div className="section-head"><h2 id="training-title">Pipeline huấn luyện</h2><span>Kiến trúc dự kiến</span></div>
+    <div className="section-head"><h2 id="training-title">Pipeline huấn luyện</h2><span>Notebook trên Colab</span></div>
     <ol className="training-steps" role="list">{trainingStages.map((step, index) => {
       const Icon = trainingIcons[index];
       return <li key={step.id}>
         <button type="button" aria-pressed={active === index} aria-controls="training-detail" onClick={() => setActive(index)}>
-          <Icon size={18} aria-hidden="true" /><span><small aria-hidden="true">Bước {index + 1}</small><strong>{step.title}</strong></span>
+          <Icon size={18} aria-hidden="true" /><span><small>Bước {index + 1}</small><strong>{step.title}</strong></span>
         </button>
         {index % 4 !== 3 && <ArrowRight className="training-arrow" size={15} aria-hidden="true" />}
       </li>;
     })}</ol>
-    <section className="training-detail" id="training-detail" aria-label="Chi tiết giai đoạn" aria-live="polite">
+    <section className="training-detail" id="training-detail" aria-live="polite">
       <div><h3>{selected.title}</h3><p>{selected.description}</p></div>
       <dl><div><dt>Đầu vào</dt><dd>{selected.input}</dd></div><div><dt>Đầu ra</dt><dd>{selected.output}</dd></div></dl>
     </section>
   </section>;
 }
 
-export function MLDashboard() {
-  const [model, setModel] = useState<(typeof models)[number]['name']>('SVM');
-  const [evaluation, setEvaluation] = useState<'matrix' | 'comparison' | 'curve'>('matrix');
+export function MLDashboard({ mode }: { mode: RunMode }) {
+  const [overview, setOverview] = useState<MLOverview | null>(null);
+  const [error, setError] = useState('');
+  const [model, setModel] = useState('SVM');
+  const [evaluation, setEvaluation] = useState<'matrix' | 'comparison'>('matrix');
   const [query, setQuery] = useState('');
-  const [prediction, setPrediction] = useState<ReturnType<typeof previewPrediction> | null>(null);
-  const [error, setError] = useState(false);
-  const total = dataset.distribution.reduce((sum, item) => sum + item.count, 0);
-  const maximum = Math.ceil(Math.max(...dataset.distribution.map((item) => item.count)) / 10) * 10;
+  const [prediction, setPrediction] = useState<PredictionResult | null>(null);
+  const [predictionError, setPredictionError] = useState('');
+  const [predicting, setPredicting] = useState(false);
 
-  function predict(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    let active = true;
+    mlService.overview().then((data) => {
+      if (active) { setOverview(data); setModel(data.selectedModel); }
+    }).catch((error: Error) => { if (active) setError(error.message); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    setPrediction(null);
+    setPredictionError('');
+  }, [mode]);
+
+  async function predict(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!query.trim()) { setError(true); return; }
-    setError(false);
-    setPrediction(previewPrediction(query));
+    if (!query.trim()) { setPredictionError('Nhập câu hỏi trước khi dự đoán.'); return; }
+    setPredicting(true);
+    setPredictionError('');
+    setPrediction(null);
+    try {
+      const result = await mlService.predict(query.trim(), mode);
+      setPrediction(result);
+    } catch (error) {
+      setPredictionError(error instanceof Error ? error.message : 'Không dự đoán được.');
+    } finally {
+      setPredicting(false);
+    }
   }
 
+  async function savedSample() {
+    setPredicting(true);
+    setPredictionError('');
+    setPrediction(null);
+    try {
+      const result = await mlService.sample();
+      setQuery(result.predictions[0].question);
+      setPrediction(result);
+    } catch (error) {
+      setPredictionError(error instanceof Error ? error.message : 'Không đọc được mẫu ML.');
+    } finally {
+      setPredicting(false);
+    }
+  }
+
+  if (error) return <div className="page-width page-standard"><PageHeading title="Machine Learning" detail="Kết quả thực nghiệm" /><p className="notice notice-error" role="alert">{error}</p></div>;
+  if (!overview) return <p className="page-width page-standard" role="status">Đang đọc kết quả ML…</p>;
+
+  const { distribution, metrics } = overview;
+  const total = distribution.reduce((sum, row) => sum + row.train + row.validation + row.test, 0);
+  const maximum = Math.max(...distribution.map((row) => row.train));
+  const splitCounts = [
+    { label: 'Train', count: distribution.reduce((sum, row) => sum + row.train, 0) },
+    { label: 'Validation', count: distribution.reduce((sum, row) => sum + row.validation, 0) },
+    { label: 'Test', count: distribution.reduce((sum, row) => sum + row.test, 0) },
+  ];
+  const result = prediction?.predictions[0];
+
   return <div className="page-width page-standard ml-page">
-    <PageHeading title="Machine Learning" detail="Từ dữ liệu huấn luyện đến nhãn chủ đề dùng để điều phối Agent." />
-    <div className="ml-provenance"><Info size={17} aria-hidden="true" /><p>Dataset, vector và dự đoán trên màn hình là minh họa. Chưa có mô hình đã huấn luyện hay kết quả đánh giá.</p></div>
+    <PageHeading title="Machine Learning" detail="Kết quả thực nghiệm từ Colab và mô hình phân loại dùng trong hệ thống." />
+    <div className="ml-provenance"><Info size={17} aria-hidden="true" /><p>Số liệu thật từ ML/ml_results. Mô hình triển khai: {overview.selectedModel}. Chỉ số bên dưới đo trên test; mô hình được chọn bằng validation.</p></div>
     <TrainingPipeline />
     <div className="ml-top-grid">
       <section className="ml-section dataset-section" aria-labelledby="dataset-title">
-        <div className="ml-section-heading"><Database size={19} aria-hidden="true" /><h2 id="dataset-title">Dataset Overview</h2></div>
-        <p className="section-detail">{dataset.name} · {total} mẫu · {dataset.distribution.length} nhãn</p>
+        <div className="ml-section-heading"><Database size={19} /><h2 id="dataset-title">Dataset Overview</h2></div>
+        <p className="section-detail">Yahoo Answers Topics · {total.toLocaleString('vi-VN')} mẫu đã lấy · {distribution.length} nhãn</p>
         <figure className="dataset-chart" aria-labelledby="chart-title">
-          <figcaption id="chart-title">Số mẫu theo nhãn chủ đề</figcaption>
-          <ul>{dataset.distribution.map(({ label, count }) => <li key={label}><span>{label}</span><span className="bar-track" aria-hidden="true"><span style={{ width: `${count / maximum * 100}%` }} /></span><strong>{count}</strong></li>)}</ul>
-          <div className="chart-axis" aria-hidden="true"><span>0</span><span>{maximum / 4}</span><span>{maximum / 2}</span><span>{maximum * 3 / 4}</span><span>{maximum}</span></div>
+          <figcaption id="chart-title">Số mẫu train theo chủ đề</figcaption>
+          <ul>{distribution.map((row) => <li key={row.label}><span>{row.label}</span><span className="bar-track" aria-hidden="true"><span style={{ width: `${row.train / maximum * 100}%` }} /></span><strong>{row.train}</strong></li>)}</ul>
         </figure>
-        <div className="dataset-split"><h3>Phân chia tập dữ liệu</h3><div className="split-bar" aria-hidden="true">{dataset.splits.map(({ label, share }) => <span key={label} style={{ width: `${share}%` }} />)}</div><ul>{dataset.splits.map(({ label, share }) => <li key={label}><span>{label}</span> <strong>{share}%</strong></li>)}</ul></div>
+        <div className="dataset-split"><h3>Phân chia tập dữ liệu</h3><div className="split-bar" aria-hidden="true">{splitCounts.map((row) => <span key={row.label} style={{ width: `${row.count / total * 100}%` }} />)}</div><ul>{splitCounts.map((row) => <li key={row.label}><span>{row.label}</span><strong>{row.count.toLocaleString('vi-VN')}</strong></li>)}</ul></div>
       </section>
       <section className="ml-section embedding-section" aria-labelledby="embedding-title">
-        <div className="ml-section-heading"><Network size={19} aria-hidden="true" /><h2 id="embedding-title">Embedding</h2></div>
-        <p className="section-detail">Biểu diễn câu hỏi bằng vector đặc trưng để bộ phân loại có thể xử lý.</p>
-        <ol className="ml-flow" aria-label="Luồng embedding"><li>Văn bản</li><li>Embedding model</li><li>Vector</li><li>ML Classifier</li></ol>
-        <dl className="embedding-meta"><div><dt>Dịch vụ trong README</dt><dd>Jina Embeddings</dd></div><div><dt>Mô hình và số chiều</dt><dd>Chưa cấu hình trong mã</dd></div></dl>
-        <div className="embedding-sample"><h3>Văn bản đầu vào</h3><p>{sample}</p><h3>Vector minh họa rút gọn</h3><Vector values={previewPrediction(sample).vector} /></div>
+        <div className="ml-section-heading"><Network size={19} /><h2 id="embedding-title">Embedding</h2></div>
+        <p className="section-detail">Ghép tiêu đề và nội dung câu hỏi, làm sạch rồi gọi Jina API theo batch.</p>
+        <ol className="ml-flow"><li>Văn bản</li><li>Jina API</li><li>Vector</li><li>SVM</li></ol>
+        <dl className="embedding-meta">
+          <div><dt>Model</dt><dd>{overview.embedding.model}</dd></div>
+          <div><dt>Task</dt><dd>{overview.embedding.task}</dd></div>
+          <div><dt>Số chiều</dt><dd>{overview.embedding.dimensions}</dd></div>
+          <div><dt>Chuẩn hóa L2</dt><dd>{overview.embedding.normalized ? 'Có' : 'Không'}</dd></div>
+        </dl>
+        <div className="embedding-sample"><h3>Nguồn dữ liệu</h3><p>{overview.dataset}</p><p>Không dùng best_answer làm đặc trưng. Test được lấy riêng từ test chính thức.</p></div>
       </section>
     </div>
     <section className="ml-section model-section" aria-labelledby="comparison-title">
-      <div className="ml-section-heading"><FlaskConical size={19} aria-hidden="true" /><h2 id="comparison-title">Model Comparison</h2></div>
-      <p className="section-detail">Ba mô hình trong phạm vi đồ án. Chỉ số sẽ xuất hiện khi có dữ liệu đánh giá.</p>
-      <p className="table-hint">Cuộn ngang để xem đủ chỉ số.</p>
-      <div className="table-scroll" role="region" aria-label="Chỉ số đánh giá của các mô hình" tabIndex={0}>
-        <table><thead><tr><th scope="col">Mô hình</th>{metrics.map((metric) => <th key={metric} scope="col">{metric}</th>)}</tr></thead><tbody>{models.map((item) => <tr key={item.name}><th scope="row"><strong>{item.name}</strong><small>{item.description}</small></th>{metrics.map((metric) => <td key={metric}><span aria-hidden="true">—</span><span className="sr-only">Chưa có dữ liệu</span></td>)}</tr>)}</tbody></table>
+      <div className="ml-section-heading"><FlaskConical size={19} /><h2 id="comparison-title">Model Comparison</h2></div>
+      <p className="section-detail">Hai mô hình có kết quả thực nghiệm. Chưa có kết quả ANN nên không hiển thị số liệu giả.</p>
+      <div className="table-scroll" role="region" aria-label="Kết quả đánh giá trên tập test" tabIndex={0}>
+        <table><thead><tr><th>Mô hình</th><th>Accuracy test</th><th>Macro-F1 test</th><th>Macro-F1 validation</th><th>Train (giây)</th></tr></thead><tbody>{metrics.map((row) => <tr key={row.name}><th>{row.name}{row.selected && <small>Được chọn triển khai</small>}</th><td>{percent(row.accuracy)}</td><td>{percent(row.macroF1)}</td><td>{percent(row.validationMacroF1)}</td><td>{row.trainSeconds.toFixed(2)}</td></tr>)}</tbody></table>
       </div>
     </section>
     <div className="ml-bottom-grid">
       <section className="ml-section evaluation-section" aria-labelledby="evaluation-title">
-        <div className="ml-section-heading"><ChartNoAxesColumnIncreasing size={19} aria-hidden="true" /><h2 id="evaluation-title">Model Evaluation</h2></div>
-        <p className="section-detail">Chưa chọn mô hình triển khai. Chọn một ứng viên để xem dữ liệu cần cho từng phép đánh giá.</p>
-        <div className="evaluation-controls"><label htmlFor="evaluation-model">Mô hình</label><select id="evaluation-model" value={model} onChange={(event) => {
-          const next = models.find((item) => item.name === event.target.value)?.name;
-          if (!next) return;
-          setModel(next);
-          if (next !== 'ANN' && evaluation === 'curve') setEvaluation('matrix');
-        }}>{models.map(({ name }) => <option key={name}>{name}</option>)}</select></div>
+        <div className="ml-section-heading"><ChartNoAxesColumnIncreasing size={19} /><h2 id="evaluation-title">Model Evaluation</h2></div>
+        <div className="evaluation-controls"><label htmlFor="evaluation-model">Mô hình</label><select id="evaluation-model" value={model} onChange={(event) => setModel(event.target.value)}>{metrics.map((row) => <option key={row.name}>{row.name}</option>)}</select></div>
         <div className="evaluation-tabs" role="group" aria-label="Loại đánh giá">
-          <button type="button" aria-pressed={evaluation === 'matrix'} onClick={() => setEvaluation('matrix')}>Confusion Matrix</button>
-          <button type="button" aria-pressed={evaluation === 'comparison'} onClick={() => setEvaluation('comparison')}>So sánh</button>
-          {model === 'ANN' && <button type="button" aria-pressed={evaluation === 'curve'} onClick={() => setEvaluation('curve')}>Training Curve</button>}
+          <button aria-pressed={evaluation === 'matrix'} onClick={() => setEvaluation('matrix')}>Confusion Matrix</button>
+          <button aria-pressed={evaluation === 'comparison'} onClick={() => setEvaluation('comparison')}>So sánh</button>
         </div>
-        <div className="evaluation-empty" role="status">
-          <strong>{evaluation === 'matrix' ? `Chưa có ma trận cho ${model}` : evaluation === 'curve' ? 'Chưa có đường cong huấn luyện' : 'Chưa có chỉ số để vẽ biểu đồ'}</strong>
-          <p>{evaluation === 'matrix' ? 'Cần nhãn thật và nhãn dự đoán trên cùng tập kiểm thử.' : evaluation === 'curve' ? 'Cần lịch sử loss hoặc accuracy theo từng epoch của ANN.' : 'Cần kết quả đánh giá của các mô hình trên cùng tập kiểm thử.'}</p>
-        </div>
+        {evaluation === 'matrix' ? model === overview.selectedModel
+          ? <img className="confusion-image" src={overview.confusionMatrixUrl} alt={`Ma trận nhầm lẫn của ${model} trên 2.000 câu hỏi test`} />
+          : <p className="evaluation-empty">Chưa xuất ma trận nhầm lẫn cho {model}.</p>
+          : <div className="metric-comparison">{metrics.map((row) => <div key={row.name}><strong>{row.name} · Macro-F1 {percent(row.macroF1)}</strong><progress max={1} value={row.macroF1} aria-label={`Macro-F1 ${row.name}`} /></div>)}</div>}
+        <details><summary>Classification report của {overview.selectedModel}</summary><pre className="classification-report">{overview.classificationReport}</pre></details>
       </section>
       <section className="ml-section prediction-section" aria-labelledby="prediction-title">
-        <div className="ml-section-heading"><FunctionSquare size={19} aria-hidden="true" /><h2 id="prediction-title">Prediction Playground</h2></div>
-        <p className="section-detail">Luồng dự kiến từ câu hỏi đến Agent. Bản thử gắn nhãn bằng từ khóa, vector chỉ dùng minh họa.</p>
-        <ol className="ml-flow" aria-label="Luồng dự đoán dự kiến"><li>Câu hỏi</li><li>Embedding</li><li>Phân loại ML</li><li>Nhãn chủ đề</li><li>Điều phối Agent</li></ol>
+        <div className="ml-section-heading"><FunctionSquare size={19} /><h2 id="prediction-title">Prediction Playground</h2></div>
+        <p className="section-detail">{mode === 'demo' ? 'Demo phân loại bằng từ khóa. Dùng mẫu đã embedding để kiểm tra SVM thật mà không cần key.' : 'Câu hỏi mới được gửi đến Jina rồi dự đoán bằng SVM đã lưu. Nên nhập tiếng Anh như dữ liệu train.'}</p>
         <form onSubmit={predict}>
-          <label htmlFor="prediction-query">Câu hỏi mẫu</label>
-          <textarea id="prediction-query" value={query} maxLength={1200} placeholder="Nhập câu hỏi để thử phân loại…" aria-invalid={error ? true : undefined} aria-describedby={error ? 'prediction-error' : undefined} onChange={(event) => { setQuery(event.target.value); setError(false); setPrediction(null); }} />
-          {error && <p className="form-error" id="prediction-error" role="alert">Nhập câu hỏi trước khi thử dự đoán.</p>}
-          <div className="prediction-actions"><button className="text-link" type="button" onClick={() => { setQuery(sample); setError(false); setPrediction(null); }}>Điền ví dụ</button><button className="button button-primary" type="submit">Thử dự đoán<ArrowRight size={16} aria-hidden="true" /></button></div>
+          <label htmlFor="prediction-query">Câu hỏi</label>
+          <textarea id="prediction-query" value={query} maxLength={1200} disabled={predicting} placeholder="Nhập câu hỏi cần phân loại…" onChange={(event) => { setQuery(event.target.value); setPredictionError(''); setPrediction(null); }} />
+          <div className="prediction-actions"><button className="text-link" type="button" disabled={predicting} onClick={() => { setQuery(sample); setPrediction(null); }}>Điền ví dụ</button><button className="button button-primary" type="submit" disabled={predicting}>{predicting ? 'Đang dự đoán…' : 'Thử dự đoán'}</button></div>
         </form>
-        {prediction && <div className="prediction-result" role="status"><div><strong>Nhãn từ khóa</strong><span className="tag">{prediction.label}</span></div><Vector values={prediction.vector} /><p><strong>Điều phối minh họa</strong> · {predictionRoute[prediction.label]}</p></div>}
+        <button className="button button-secondary saved-sample-button" onClick={savedSample} disabled={predicting}>Thử SVM với mẫu đã embedding</button>
+        {predictionError && <p className="form-error" role="alert">{predictionError}</p>}
+        {result && <div className="prediction-result" role="status">
+          <div><strong>{prediction?.mode === 'demo' ? 'Nhãn demo từ khóa' : 'Nhãn dự đoán SVM'}</strong><span className="tag">{result.topic}</span></div>
+          {result.actual_topic && <p>Nhãn thật của mẫu: {result.actual_topic}</p>}
+          {result.vector.length > 0 && <Vector values={result.vector} />}
+          <p><strong>Ưu tiên nguồn:</strong> {result.search_policy}</p>
+          {prediction?.mode === 'demo' && <p>Không tạo vector hoặc gọi mô hình trong chế độ demo từ khóa.</p>}
+        </div>}
       </section>
     </div>
   </div>;

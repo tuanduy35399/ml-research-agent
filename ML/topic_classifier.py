@@ -21,7 +21,7 @@ EMBEDDING_CONFIG = {
     "normalized": True,
     "embedding_type": "float",
 }
-DEFAULT_MODEL_PATH = Path(__file__).parent / "artifacts" / "topic_classifier.joblib"
+DEFAULT_MODEL_PATH = Path(__file__).parent / "ml_results" / "topic_classifier.joblib"
 
 
 def clean_text(text: str) -> str:

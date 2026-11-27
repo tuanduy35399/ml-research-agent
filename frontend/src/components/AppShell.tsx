@@ -1,7 +1,7 @@
 import { BookOpenText, ChevronRight, ClipboardList, FlaskConical, GitBranch, Menu, Plus, Search, Telescope, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { hrefFor, type Page } from '../state/useRoute';
-import type { ResearchRun } from '../types';
+import type { Health, ResearchRun, RunMode } from '../types';
 
 const navigation = [
   { page: 'research', label: 'Research', icon: Search },
@@ -10,7 +10,7 @@ const navigation = [
   { page: 'reports', label: 'Reports', icon: BookOpenText },
 ] as const;
 
-export function AppShell({ page, run, recent, onNew, children }: { page: Page; run?: ResearchRun; recent: ResearchRun[]; onNew: () => void; children: ReactNode }) {
+export function AppShell({ page, run, recent, onNew, children, mode, onModeChange, health }: { page: Page; run?: ResearchRun; recent: ResearchRun[]; onNew: () => void; children: ReactNode; mode: RunMode; onModeChange: (mode: RunMode) => void; health: Health | null }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -81,7 +81,14 @@ export function AppShell({ page, run, recent, onNew, children }: { page: Page; r
       <div className="topbar">
         <button ref={menuTrigger} className="icon-button mobile-menu" aria-label="Mở điều hướng" aria-controls="workspace-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu size={21} /></button>
         <div className="breadcrumb"><span>Không gian nghiên cứu</span><ChevronRight size={14} aria-hidden="true" /><strong>{pageLabel}</strong></div>
-        <div className="topbar-mode"><span className="mode-dot" aria-hidden="true" />Chế độ mô phỏng</div>
+        <div className="topbar-mode">
+          <span className="mode-dot" aria-hidden="true" />
+          <select aria-label="Chế độ xử lý" value={mode} onChange={(event) => onModeChange(event.target.value as RunMode)}>
+            <option value="demo">Demo · không cần API</option>
+            <option value="live">API thật</option>
+          </select>
+          {mode === 'live' && health && !health.liveReady && <span title={`Thiếu: ${health.missingKeys.join(', ')}`}>Chưa cấu hình đủ</span>}
+        </div>
       </div>
       <main tabIndex={-1} id="main-content">{children}</main>
     </div>

@@ -1,47 +1,48 @@
 # ML Research Agent frontend
 
-Giao diện React + TypeScript, Vite, Tailwind CSS và Lucide. Workflow dùng SVG tương tác. Dashboard có pipeline huấn luyện, biểu đồ phân bố dữ liệu và bảng chỉ số. Quy tắc màu, chữ và bố cục nằm trong [Design System Ocean Blue](../DESIGN.md).
+React + TypeScript, Vite, Tailwind CSS, Lucide và Markdown renderer. Giữ giao diện Ocean Blue trong [DESIGN.md](../DESIGN.md).
 
-## Chạy trên máy local
+## Chạy local
 
-Từ thư mục gốc repository, dùng Node.js 22.12+ (hoặc Node.js 24) và npm.
+Backend cần chạy trước, từ thư mục gốc dự án:
 
-```powershell
-cd frontend
-npm ci
-npm run dev
+```bash
+uv sync
+uv run uvicorn agent_service.src.api:app --host 127.0.0.1 --port 8000
 ```
 
-Mở `http://127.0.0.1:5173/`. Nếu Vite chọn cổng khác, dùng địa chỉ hiển thị trong terminal.
+Mở terminal thứ hai tại gốc dự án:
 
-```powershell
-npm run lint
-npm run typecheck
-npm run build
-npm run preview
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run dev
 ```
 
-Build cũng tạo `dist/standalone.html`. Có thể mở tệp này trực tiếp trong trình duyệt để trình diễn khi không dùng được máy chủ local. Khả năng lưu phiên và sao chép nội dung phụ thuộc chính sách của trình duyệt đối với tệp local.
+Mở http://127.0.0.1:5173/. Vite proxy `/api` về FastAPI, API key không đi vào trình duyệt.
 
-## Trình diễn
+Để chạy bằng một server, build rồi khởi động lại FastAPI và mở http://127.0.0.1:8000/:
 
-1. Trong **Research**, chọn **Tác động của AI** rồi **Bắt đầu nghiên cứu**.
-2. Mở **Xem workflow** trong phiên để theo dõi các node. Chuyển giữa **Luồng mô phỏng** và **Luồng trong mã**. Chọn node trên sơ đồ hoặc trong menu chi tiết.
-3. Quay lại phiên, mở từng câu hỏi để xem trạng thái, kết quả và nguồn minh họa. Khi hoàn thành, chọn **Đọc báo cáo** hoặc **Tải Markdown**. Mục lục đi đến các phần nội dung và trích dẫn đưa focus tới nguồn. Có thể sao chép báo cáo.
-4. Trong **ML Dashboard**, chọn từng bước của pipeline dự kiến để xem đầu vào, đầu ra. Chọn ANN để xem trạng thái Training Curve và dùng **Điền ví dụ** ở Prediction Playground để thử gắn nhãn bằng từ khóa.
+```bash
+npm --prefix frontend run build
+```
 
-Phiên mô phỏng, nguồn và dữ liệu minh họa được lưu cục bộ trong trình duyệt. Với câu hỏi tùy chỉnh, báo cáo trả về đề cương kiểm chứng. Để kiểm tra phục hồi sau lỗi, mở `http://127.0.0.1:5173/?simulateError=search` rồi bắt đầu phiên. **Chạy lại** tạo phiên mới với cùng câu hỏi và không kích hoạt lỗi mô phỏng.
+`standalone.html` vẫn được tạo khi build, nhưng ứng dụng cần HTTP API; mở trực tiếp bằng `file://` không chạy được luồng nghiên cứu.
 
-## Mã nguồn và hướng tích hợp
+## Các luồng chính
 
-| Nơi triển khai | Vai trò |
-| --- | --- |
-| `src/data/` | Câu hỏi gợi ý, kịch bản nghiên cứu và dữ liệu ML minh họa |
-| `src/types.ts` | Hợp đồng dữ liệu phiên, nhiệm vụ, tiến độ và báo cáo |
-| `src/services/` | Mô phỏng tiến độ, gắn nhãn, định dạng Markdown |
-| `src/state/` | Điều hướng, lịch sử và đồng hồ phiên |
-| `src/components/` | App Shell và bốn màn hình |
+- **Research:** gửi câu hỏi đến backend, theo dõi tiến độ và trạng thái từng nhánh. Chế độ demo không gọi dịch vụ bên ngoài; chế độ thật yêu cầu key trong `.env` của backend.
+- **Agent Workflow:** dùng trạng thái cùng phiên nghiên cứu. Có cả góc nhìn thực thi và giải thích các bước Python.
+- **ML Dashboard:** đọc số liệu Colab, ma trận SVM và thử phân loại. Nút mẫu đã embedding chạy SVM thật không cần Jina key. Dự đoán demo dùng từ khóa và được ghi nhãn rõ ràng.
+- **Reports:** đọc Markdown, xem nguồn, tìm trong lịch sử, sao chép và tải báo cáo qua endpoint.
 
-`src/pipeline.py` triển khai lập kế hoạch có cấu trúc, phân công theo vai trò, chạy tối đa hai Deep Agent cùng lúc, tìm trên Tavily, gộp phát hiện và dùng Research Lead để tạo báo cáo. Module `src/llm.py` cấu hình nhà cung cấp từ `MODEL_NAME` và `BASE_URL`. README đề cập Jina Embeddings và phân loại ML. Trong snapshot mã được khảo sát, chưa có bước Jina/ML, tập dữ liệu, model đã huấn luyện, số liệu đánh giá, roadmap hay HTTP API. Các tệp trong `reports/` là đầu ra cục bộ của pipeline Python. Giao diện hiện dùng báo cáo ví dụ riêng.
+Lịch sử lưu tại backend bằng JSON, nên refresh vẫn giữ phiên. Frontend không dùng bộ đếm thời gian giả để quyết định tác vụ đã hoàn thành.
 
-Khi có API, nối state phiên với mã phiên do backend cấp, chuyển trạng thái từng Agent/Tool và thời gian xử lý thành `ResearchSnapshot`, rồi đưa báo cáo Markdown và nguồn thật vào giao diện. Cung cấp dataset metadata, phiên bản embedding, kết quả đánh giá và khả năng trả độ tin cậy qua API riêng cho ML Dashboard. Giữ khóa truy cập ở phía backend.
+## Kiểm tra
+
+```bash
+npm --prefix frontend run typecheck
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
+Các service HTTP nằm trong `src/services/`, kiểu dữ liệu trong `src/types.ts`, và việc cập nhật trạng thái trong `src/state/useWorkspace.ts`. Danh sách endpoint, cấu hình key và hướng dẫn Python ở [README dự án](../README.md).

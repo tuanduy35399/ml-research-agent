@@ -1,3 +1,5 @@
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { ArrowRight, ArrowUpRight, BookOpenText, Check, Clipboard, Download, FileText, Search } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { downloadReport, reportMarkdown } from '../services/reportExport';
@@ -14,6 +16,10 @@ function goTo(id: string) {
 function ReportReader({ run }: { run: ResearchRun }) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'done' | 'error'>('idle');
   const { report } = run;
+  // Danh mục nguồn được hiển thị riêng bên dưới, tránh lặp mục lục từ Markdown.
+  const sections = report.sections.filter((section) => ![
+    'nguồn tham khảo', 'references', 'sources',
+  ].includes(section.title.trim().toLocaleLowerCase('vi')));
 
   async function copy() {
     try {
@@ -24,27 +30,27 @@ function ReportReader({ run }: { run: ResearchRun }) {
 
   return <div className="report-reader">
     <div className="reader-actions">
-      <span className="reader-provenance"><FileText size={16} aria-hidden="true" />Báo cáo mô phỏng</span>
+      <span className="reader-provenance"><FileText size={16} aria-hidden="true" />{run.mode === "demo" ? "Báo cáo demo" : "Báo cáo từ nghiên cứu web"}</span>
       <div className="actions"><button className="button button-secondary" onClick={copy}>{copyStatus === 'done' ? <Check size={16} aria-hidden="true" /> : <Clipboard size={16} aria-hidden="true" />}{copyStatus === 'done' ? 'Đã sao chép' : 'Sao chép'}</button><button className="button button-primary" onClick={() => downloadReport(run)}><Download size={16} aria-hidden="true" />Tải Markdown</button></div>
     </div>
     <span className="sr-only" role="status">{copyStatus === 'done' ? 'Đã sao chép báo cáo Markdown.' : ''}</span>
     {copyStatus === 'error' && <p className="form-error" role="alert">Trình duyệt chưa cho phép sao chép. Bạn có thể tải báo cáo Markdown.</p>}
     <article className="report-document" aria-labelledby="report-title">
-      <header><h2 id="report-title" tabIndex={-1}>{report.title}</h2><p className="report-date">{formatDate(run.startedAt)} <span className="meta-separator" aria-hidden="true">·</span> <RunCode id={run.id} /> <span className="meta-separator" aria-hidden="true">·</span> {report.sources.length} nguồn minh họa</p>
+      <header><h2 id="report-title" tabIndex={-1}>{report.title}</h2><p className="report-date">{formatDate(run.startedAt)} <span className="meta-separator" aria-hidden="true">·</span> <RunCode id={run.id} /> <span className="meta-separator" aria-hidden="true">·</span> {report.sources.length} nguồn đã truy xuất</p>
         <div className="report-prompt"><strong>Câu hỏi ban đầu</strong><p>{run.query}</p></div>
       </header>
-      <nav className="report-toc" aria-label="Mục lục báo cáo"><h3>Mục lục</h3><ol>{report.sections.map((section) => <li key={section.id}><button type="button" className="text-link" onClick={() => goTo(`section-${section.id}`)}>{section.title}</button></li>)}<li><button type="button" className="text-link" onClick={() => goTo('report-references')}>Nguồn tham khảo</button></li></ol></nav>
+      <nav className="report-toc" aria-label="Mục lục báo cáo"><h3>Mục lục</h3><ol>{sections.map((section) => <li key={section.id}><button type="button" className="text-link" onClick={() => goTo(`section-${section.id}`)}>{section.title}</button></li>)}<li><button type="button" className="text-link" onClick={() => goTo('report-references')}>Nguồn tham khảo</button></li></ol></nav>
       <div className="report-body">
-      {report.sections.map((section) => <section className="report-section" key={section.id} aria-labelledby={`section-${section.id}`}>
+      {sections.map((section) => <section className="report-section" key={section.id} aria-labelledby={`section-${section.id}`}>
         <h3 id={`section-${section.id}`} tabIndex={-1}>{section.title}</h3>
-        {section.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}{index === section.paragraphs.length - 1 && section.sourceIds.map((id) => {
+        <ReactMarkdown remarkPlugins={[remarkGfm]}>{section.paragraphs.join('\n\n')}</ReactMarkdown>
+        {section.sourceIds.map((id) => {
           const number = report.sources.findIndex((source) => source.id === id) + 1;
-          if (!number) return null;
-          return <button type="button" className="citation" key={id} aria-label={`Xem nguồn minh họa ${number}`} title={report.sources[number - 1].publisher} onClick={() => goTo(`reference-${id}`)}>{number}</button>;
-        })}</p>)}
+          return <button type="button" className="citation" key={id} aria-label={`Xem nguồn ${number}`} onClick={() => goTo(`reference-${id}`)}>{number}</button>;
+        })}
       </section>)}
       <section className="report-section report-references" aria-labelledby="report-references"><h3 id="report-references" tabIndex={-1}>Nguồn tham khảo</h3>
-        {report.sources.length ? <><p>Liên kết minh họa. Nội dung trong phiên chưa được đối chiếu với các trang này.</p><ol>{report.sources.map((source) => <li key={source.id} id={`reference-${source.id}`} tabIndex={-1}><a href={source.url} target="_blank" rel="noreferrer"><div><strong>{source.publisher}</strong><span>{source.title}</span></div><ArrowUpRight size={16} aria-hidden="true" /></a></li>)}</ol></> : <p>Chưa có nguồn tham khảo cho đề tài tùy chỉnh trong phiên này.</p>}
+        {report.sources.length ? <><p>Các URL dưới đây được công cụ tìm kiếm trả về trong phiên. Cần đọc nguồn gốc trước khi sử dụng trong báo cáo học thuật.</p><ol>{report.sources.map((source) => <li key={source.id} id={`reference-${source.id}`} tabIndex={-1}><a href={source.url} target="_blank" rel="noreferrer"><div><strong>{source.publisher}</strong><span>{source.title}</span></div><ArrowUpRight size={16} aria-hidden="true" /></a></li>)}</ol></> : <p>Phiên này chưa truy xuất nguồn web. Báo cáo demo không dùng để kết luận về đề tài.</p>}
       </section>
       <a className="text-link" href={hrefFor('research', run.id)}>Xem phiên nghiên cứu <ArrowRight size={16} aria-hidden="true" /></a>
       </div>

@@ -1,23 +1,26 @@
-from schema import Sub_Agent, ResearchPlan
-from promtps import SUBAGENT_RESEARCH_PROMPT, LEADER_PROMPT
+from .schema import ResearchPlan
+from .promtps import SUBAGENT_RESEARCH_PROMPT
 from deepagents import create_deep_agent
-from llm import llm
+from .llm import get_llm
 from deepagents.backends import StateBackend
-from tools import research_web
+from .tools import research_web
 from langchain.messages import HumanMessage
+from langchain.tools import tool
+from .topics import SEARCH_POLICIES
 #buoc chuan bi plan 
 def prepare_plan(planner: ResearchPlan) -> list[dict]: #tra ve danh sach dict chua cac sub_tasks cho SubAgent
     return [
         {
             # lay 1 phan tu lop cha
-            "agent_id":task.agent_id,
+            "agent_id": f"sub_agent_{index + 1}",
             "role":task.role,
             "sub_query": task.sub_query,
+            "english_query": task.english_query,
             "original_question":planner.original_question,
             #de Python tao them
-            "output_file": f"/researches/{task.agent_id}.md"
+            "output_file": f"/researches/sub_agent_{index + 1}.md"
         }
-        for task in planner.sub_tasks
+        for index, task in enumerate(planner.sub_tasks)
     ] 
 
 # tao 1 con agent
@@ -28,11 +31,22 @@ def build_agent(task: dict):
         role= task["role"], 
         sub_query= task["sub_query"],
         original_question=task["original_question"],
-        output_file= task["output_file"]
+        output_file= task["output_file"],
+        topic=task.get("topic", "Society & Culture"),
+        search_policy=SEARCH_POLICIES[task.get("topic", "Society & Culture")],
     )
-    agent= create_deep_agent(model=llm, 
+    sources = []
+
+    @tool(description="Tìm kiếm thông tin trên web và trả nội dung cùng URL nguồn.")
+    def search_for_task(query: str, max_reqsult: int = 5):
+        result = research_web.invoke({"query": query, "max_reqsult": max_reqsult})
+        # Giữ lại chính các URL Tavily đã trả, không lấy URL do LLM tự viết.
+        sources.extend(result.get("results", []))
+        return result
+
+    agent= create_deep_agent(model=get_llm(),
                              backend=StateBackend(),
-                             tools=[research_web], 
+                             tools=[search_for_task],
                              system_prompt=formatted_prompt_sub_agent)
 
     print(f"Xay dung xong agent {task['agent_id']}")
@@ -40,10 +54,10 @@ def build_agent(task: dict):
         "messages": [HumanMessage(content= task["sub_query"])]
     }
     
-    return agent, agent_input
+    return agent, agent_input, sources
 def run_agent_sync(task: dict) ->dict:
     
-    agent, agent_input= build_agent(task)
+    agent, agent_input, sources= build_agent(task)
     
     print(f"[{task["agent_id"]}] | Dang tien hanh nghien cuu: {task["sub_query"]}")
     result= agent.invoke(agent_input)
@@ -54,14 +68,15 @@ def run_agent_sync(task: dict) ->dict:
             # "sub_query": task["sub_query"],
             "original_question":task["original_question"],
             "summary": result["messages"][-1].content,
-            "files": result.get("files", {})
+            "files": result.get("files", {}),
+            "sources": sources,
     }
 
 async def run_agent_async(task: dict) ->dict:
     
-    agent, agent_input= build_agent(task)
+    agent, agent_input, sources= build_agent(task)
     print(f"[{task["agent_id"]}] | Dang tien hanh nghien cuu: {task["sub_query"]}")
-    result= await agent.ainvoke(agent_input)
+    result= await agent.ainvoke(agent_input, config={"recursion_limit": 60})
     print(f"[{task['agent_id']}] | Hoan thanh cong viec!!")
     return {
             "agent_id":task["agent_id"],
@@ -69,7 +84,8 @@ async def run_agent_async(task: dict) ->dict:
             # "sub_query": task["sub_query"],
             "original_question":task["original_question"],
             "summary": result["messages"][-1].content,
-            "files": result.get("files", {})
+            "files": result.get("files", {}),
+            "sources": sources,
     }
 
 #gop ket qua lai
@@ -95,15 +111,29 @@ def extract_final_report(result: dict):
     files = result.get("files", {})
     # print(f'Ham extract final report {files}')
     # Ưu tiên lấy nội dung từ file ảo /final_report.md nếu agent đã gọi write_file
-    if "final_report.md" in files:
-        file_data = files["final_report.md"]
+    report_path = "/final_report.md" if "/final_report.md" in files else "final_report.md"
+    if report_path in files:
+        file_data = files[report_path]
         # Tùy phiên bản deepagents, content có thể là str hoặc list các dòng
         content = file_data["content"] if isinstance(file_data, dict) else file_data
         if isinstance(content, list):
             content = "\n".join(content)
     else:
-        # Dự phòng: lấy tin nhắn trả lời cuối cùng của agent
-        content = result["messages"][-1].content
+        # Nếu Agent chỉ gọi create_report, lấy chính content đã gửi cho tool.
+        # Tin nhắn cuối có thể chỉ là lời xác nhận "đã lưu báo cáo".
+        content = None
+        for message in reversed(result["messages"]):
+            for call in getattr(message, "tool_calls", []):
+                if call["name"] == "create_report" and call["args"].get("content"):
+                    content = call["args"]["content"]
+                    break
+            if content:
+                break
+        if not content:
+            content = result["messages"][-1].content
 
+    # Một số nhà cung cấp trả content là danh sách text block.
+    if isinstance(content, list):
+        content = "\n".join(block["text"] for block in content if isinstance(block, dict) and block.get("text"))
     return content
 

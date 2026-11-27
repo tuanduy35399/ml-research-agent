@@ -1,0 +1,16 @@
+{
+  "dataset": "community-datasets/yahoo_answers_topics",
+  "dataset_revision": "6652a1e7c94f7260a0bfd0c9092dd48e2d536ea1",
+  "seed": 42,
+  "train_per_topic": 1000,
+  "test_per_topic": 200,
+  "validation_size": 0.2,
+  "embedding_config": {
+    "model": "jina-embeddings-v5-text-small",
+    "task": "classification",
+    "dimensions": 1024,
+    "normalized": true,
+    "embedding_type": "float"
+  },
+  "selected_model": "SVM"
+}

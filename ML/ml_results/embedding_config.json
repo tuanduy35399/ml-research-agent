@@ -1,0 +1,7 @@
+{
+  "model": "jina-embeddings-v5-text-small",
+  "task": "classification",
+  "dimensions": 1024,
+  "normalized": true,
+  "embedding_type": "float"
+}

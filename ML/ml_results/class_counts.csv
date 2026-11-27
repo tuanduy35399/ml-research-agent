@@ -1,0 +1,11 @@
+topic,train,val,test
+Society & Culture,800,200,200
+Science & Mathematics,800,200,200
+Health,800,200,200
+Education & Reference,800,200,200
+Computers & Internet,800,200,200
+Sports,800,200,200
+Business & Finance,800,200,200
+Entertainment & Music,800,200,200
+Family & Relationships,800,200,200
+Politics & Government,800,200,200

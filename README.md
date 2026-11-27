@@ -1,6 +1,98 @@
-# ml-research-agent
+# ML Research Agent
 
-Trợ lý nghiên cứu đa lĩnh vực: LLM tách câu hỏi, mô hình ML phân loại chủ đề, tác vụ nghiên cứu tìm web bằng Tavily và LLM tổng hợp báo cáo có nguồn.
+Trợ lý nghiên cứu đa lĩnh vực: người dùng nhập câu hỏi → LLM tách câu hỏi và dịch sang tiếng Anh → Jina tạo embedding → SVM phân loại chủ đề → tối đa hai Deep Agent tìm web bằng Tavily → tổng hợp báo cáo Markdown có nguồn.
+
+## Chạy sản phẩm
+
+Dùng Python **3.12** và Node.js **22.12 trở lên**. `uv` đọc phiên bản Python từ `.python-version`. Backend ghim scikit-learn **1.6.1**, cùng phiên bản đã dùng để lưu model trên Colab.
+
+```bash
+uv sync
+npm --prefix frontend ci
+npm --prefix frontend run build
+uv run uvicorn agent_service.src.api:app --host 127.0.0.1 --port 8000
+```
+
+Mở **http://127.0.0.1:8000/**. FastAPI phục vụ cả giao diện đã build và HTTP API; tài liệu tương tác ở **http://127.0.0.1:8000/docs**.
+
+Mặc định chọn **Demo · không cần API** trên thanh đầu trang. Bạn có thể tạo phiên, xem tiến độ/workflow, đọc báo cáo, tải Markdown và tải lại trang để xem lịch sử. Demo phân loại bằng từ khóa, không gọi LLM/Jina/Tavily và không giả nguồn web.
+
+ML Dashboard đọc số liệu thật trong `ML/ml_results/`. Nút **Thử SVM với mẫu đã embedding** dùng vector Jina đã lưu và model SVM thật, không cần API key. Kết quả test hiện có: SVM Accuracy **64,40%**, Macro-F1 **63,20%**; Random Forest Accuracy **48,95%**, Macro-F1 **48,18%**. ANN chưa có kết quả nên không hiển thị chỉ số.
+
+Khi phát triển frontend, mở thêm terminal chạy:
+
+```bash
+npm --prefix frontend run dev
+```
+
+Vite chạy tại **http://127.0.0.1:5173/** và chuyển `/api` về FastAPI ở cổng 8000. Backend có thể dùng `--reload` khi đang sửa Python.
+
+## Điền API để chạy thật
+
+Tham khảo [.env.example](.env.example). Nếu đã có `.env`, bổ sung các biến cần thiết vào file đó:
+
+```dotenv
+MODEL_NAME=
+OPENAI_API_KEY=
+BASE_URL=
+TAVILY_API_KEY=
+JINA_API_KEY=
+RESEARCH_MODE=demo
+ML_RESULTS_DIR=ML/ml_results
+```
+
+`BASE_URL` dành cho nhà cung cấp tương thích OpenAI, có thể để trống nếu dùng OpenAI mặc định. Không đưa key vào frontend. Sau khi điền key, khởi động lại backend, tải lại trang và chọn **API thật** trên giao diện. Có thể đặt `RESEARCH_MODE=live` để mặc định dùng chế độ này.
+
+Luồng thật giữ cách lắp `RunnableLambda` của dự án ban đầu. `prepare_plan` giữ câu hỏi gốc, thêm bản tiếng Anh; Jina và SVM chạy theo batch trước bước nghiên cứu. Nhãn dự đoán chọn hướng dẫn ưu tiên nguồn; Agent vẫn nhận nguyên câu hỏi. `merge_results` gộp tóm tắt và các file ảo cho Research Lead. URL trên giao diện được thu từ phản hồi Tavily. Nội dung web được xem là dữ liệu tham khảo, không phải chỉ dẫn cho Agent.
+
+## Các endpoint
+
+| Method | Endpoint | Mục đích |
+| --- | --- | --- |
+| GET | `/api/health` | Trạng thái backend, model và tên key còn thiếu; không trả giá trị key |
+| POST | `/api/research` | Tạo phiên với `{ "query": "...", "mode": "demo" }`; trả 202 và mã phiên |
+| GET | `/api/research` | Lịch sử, trạng thái các bước, các nhánh và báo cáo |
+| GET | `/api/research/{id}` | Xem một phiên |
+| GET | `/api/research/{id}/report` | Tải Markdown; trả 409 khi chưa hoàn thành |
+| GET | `/api/reports` | Các phiên đã có báo cáo |
+| GET | `/api/ml/overview` | Cấu hình embedding, phân bố nhãn, chỉ số validation/test và classification report |
+| GET | `/api/ml/confusion-matrix.png` | Ma trận nhầm lẫn SVM đã xuất từ Colab |
+| GET | `/api/ml/sample` | Dự đoán bằng SVM thật trên mẫu có vector đã lưu |
+| POST | `/api/ml/predict` | `{ "questions": ["..."], "mode": "demo" }`; live dùng Jina và SVM |
+
+Phiên và Markdown được lưu trong `agent_service/data/`, không cần database. Giao diện lấy tiến độ mỗi giây khi có phiên đang chạy. Tác vụ nền thuộc tiến trình FastAPI; nếu server khởi động lại giữa phiên, phiên đó được đánh dấu lỗi để người dùng chạy lại.
+
+## Những file cần đọc khi báo cáo
+
+| File | Trách nhiệm |
+| --- | --- |
+| `agent_service/src/api.py` | Validation đầu vào và các endpoint |
+| `agent_service/src/pipeline.py` | Lắp pipeline gốc và thêm bước ML/thông báo tiến độ |
+| `agent_service/src/phases.py` | Chuẩn bị nhiệm vụ, tạo/chạy Agent, gộp kết quả, lấy báo cáo |
+| `agent_service/src/tools.py` | Gọi Tavily và lưu báo cáo |
+| `agent_service/src/research_service.py` | Chuyển tiến độ pipeline sang dữ liệu phiên, lưu kết quả và báo lỗi tác vụ |
+| `agent_service/src/ml_service.py` | Đọc kết quả Colab và dùng model đã lưu |
+| `agent_service/src/store.py` | Lưu/đọc phiên bằng JSON |
+| `agent_service/src/demo.py` | Chạy demo không dùng nhà cung cấp API |
+| `frontend/src/services/` | Gọi backend và tải báo cáo |
+| `frontend/src/state/useWorkspace.ts` | Lịch sử, tạo phiên và cập nhật tiến độ |
+
+Chạy riêng pipeline thật ở terminal:
+
+```bash
+uv run python -m agent_service.src.pipeline
+```
+
+## Kiểm tra
+
+```bash
+uv run pytest -q
+npm --prefix frontend run typecheck
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
+Test dùng model/vector thật đã xuất để đối chiếu Accuracy. Luồng live được kiểm tra bằng LLM, Jina và Tavily giả lập; Deep Agents, bộ phân loại, các bước pipeline, lưu phiên và tải báo cáo vẫn chạy thật. Cần điền key và kiểm tra thêm nhà cung cấp thực tế trước khi báo cáo kết quả tìm kiếm thật.
 
 ## Phần ML
 
@@ -14,14 +106,14 @@ Trợ lý nghiên cứu đa lĩnh vực: LLM tách câu hỏi, mô hình ML phâ
 
 Jina chỉ tạo vector, còn sklearn học cách chuyển vector thành một trong 10 nhãn chủ đề. Không fine-tune Jina và không dùng dataset làm kho kiến thức để viết báo cáo.
 
-## Cách chạy
+## Chạy notebook huấn luyện
 
 ### Google Colab (chỉ cần upload notebook)
 
 1. Mở [Google Colab](https://colab.research.google.com/), chọn **Upload notebook** và tải file `ML/Pipeline_Train_Embedding_ML.ipynb` lên. Notebook đã chứa đủ hàm và tự cài thư viện; không cần upload các file Python hoặc clone repo.
 2. Dùng runtime CPU. Thêm Secret `JINA_API_KEY` và cho notebook truy cập, hoặc nhập key vào ô ẩn khi chạy cell API key.
 3. Chạy lần lượt các cell. Nên thử `TRAIN_PER_TOPIC=20`, `TEST_PER_TOPIC=5` trước, rồi tăng lên `1000` và `200` khi làm thực nghiệm.
-4. Chạy cell cuối để tải `ml_results.zip`. Giải nén các file vào `ML/artifacts/` của dự án local để dùng mô hình trong agent.
+4. Chạy cell cuối để tải `ml_results.zip`. Giải nén kết quả cần triển khai vào `ML/ml_results/` của dự án local để backend đọc.
 
 Mặc định kết quả nằm trong máy ảo Colab. Đổi `USE_GOOGLE_DRIVE=True` ở cell import để giữ cả cache và kết quả trong `MyDrive/ml-research-agent/ML/artifacts/` qua nhiều phiên. ZIP chứa vector đầy đủ và kết quả, không chứa cache từng batch hoặc API key.
 
@@ -53,25 +145,5 @@ Nếu đang chạy bản cũ trên Colab và bị 429, cập nhật cell định
 
 Muốn thử lại tham số sklearn, chạy lại bước train và đánh giá trên các vector đã lưu, không cần gọi Jina lại. Đổi model/task/số chiều cần tạo vector và train lại. Cache không lưu API key. Vì dùng API quản lý bởi nhà cung cấp, phiên bản nội bộ của model không được ghim như một snapshot chạy local.
 
-## Đầu ra để tích hợp agent
 
-[Module dự đoán](ML/topic_classifier.py) dùng lại đúng tiền xử lý và cấu hình embedding đã lưu:
-
-```python
-from dotenv import load_dotenv
-from ML.topic_classifier import TopicClassifier
-
-load_dotenv()
-classifier = TopicClassifier()  # Khởi tạo một lần sau khi notebook đã lưu model.
-results = classifier.classify_topics([
-    "Why do lithium-ion batteries degrade?",
-    "How does an operating system manage laptop battery usage?",
-])
-# Mỗi phần tử: {"question": câu hỏi gốc đầu vào, "topic_id": số nhãn, "topic": tên chủ đề}
-```
-
-Chèn bước này sau khi LLM tách câu hỏi, trước khi chạy các tác vụ nghiên cứu. Vì tập train là tiếng Anh, bước LLM nên tạo câu hỏi tiếng Anh và giữ yêu cầu gốc tiếng Việt trong trạng thái của hệ thống. Chất lượng phân loại tiếng Việt cần được đánh giá riêng. Bộ phân loại hiện luôn chọn một trong 10 nhãn; chưa tự phát hiện chủ đề ngoài phạm vi.
-
-`agent_service/src/` hiện có luồng tách câu hỏi → tìm web → tổng hợp, **chưa tích hợp ML**, dịch câu hỏi và chính sách tìm kiếm theo nhãn. Phần thay đổi hiện tại chuẩn bị notebook và module ML để nối vào luồng đó.
-
-Tài liệu: [dataset Yahoo Answers Topics](https://huggingface.co/datasets/community-datasets/yahoo_answers_topics), [model Jina](https://jina.ai/models/jina-embeddings-v5-text-small/), [đặc tả Embeddings API](https://api.jina.ai/openapi.json).
+Tài liệu: [Yahoo Answers Topics](https://huggingface.co/datasets/community-datasets/yahoo_answers_topics), [Jina v5 text small](https://jina.ai/models/jina-embeddings-v5-text-small/).

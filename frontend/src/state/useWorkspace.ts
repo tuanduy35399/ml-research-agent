@@ -1,44 +1,74 @@
 import { useEffect, useState } from 'react';
-import { researchService, seedRuns } from '../services/researchService';
-import type { ResearchRun } from '../types';
-
-const storageKey = 'ml-research-workspace:v1';
-
-function loadRuns(): ResearchRun[] {
-  try {
-    const saved = localStorage.getItem(storageKey);
-    const runs: unknown = saved ? JSON.parse(saved) : null;
-    if (Array.isArray(runs) && runs.every((run) => run && typeof run.id === 'string' && typeof run.query === 'string' && typeof run.startedAt === 'number' && Array.isArray(run.tasks) && Array.isArray(run.report?.sections) && Array.isArray(run.report?.sources))) return runs;
-  } catch {
-    // An unavailable or invalid local cache falls back to the demo examples.
-  }
-  return seedRuns();
-}
+import { researchService } from '../services/researchService';
+import type { Health, ResearchRun, RunMode } from '../types';
 
 export function useWorkspace() {
-  const [runs, setRuns] = useState(loadRuns);
-  const [now, setNow] = useState(Date.now);
-  const running = runs.some((run) => researchService.snapshot(run, now).status === 'running');
+  const [runs, setRuns] = useState<ResearchRun[]>([]);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [mode, setMode] = useState<RunMode>('demo');
+  const [loading, setLoading] = useState(true);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
+  const running = runs.some((run) => run.snapshot.status === 'running');
 
   useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(runs)); } catch {
-      // Sessions can still run in memory in browsing modes without storage.
-    }
-  }, [runs]);
+    let active = true;
+    Promise.all([researchService.health(), researchService.list()])
+      .then(([status, history]) => {
+        if (!active) return;
+        setHealth(status);
+        setMode(status.defaultMode);
+        setRuns(history);
+      })
+      .catch(() => {
+        if (active) setError('Không kết nối được backend. Hãy khởi động FastAPI ở cổng 8000 rồi tải lại trang.');
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!running) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 175);
-    return () => window.clearInterval(timer);
+    const controller = new AbortController();
+    let refreshing = false;
+    async function refresh() {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const history = await researchService.list(controller.signal);
+        if (!controller.signal.aborted) {
+          setRuns((current) => {
+            // Có thể vừa tạo phiên mới khi request lấy tiến độ cũ đang trên đường về.
+            const receivedIds = new Set(history.map((run) => run.id));
+            const newRuns = current.filter((run) => !receivedIds.has(run.id));
+            return [...newRuns, ...history];
+          });
+          setError('');
+        }
+      } catch {
+        if (!controller.signal.aborted) setError('Mất kết nối khi cập nhật tiến độ. Ứng dụng sẽ thử lại.');
+      } finally {
+        refreshing = false;
+      }
+    }
+    const timer = window.setInterval(refresh, 1000);
+    return () => { controller.abort(); window.clearInterval(timer); };
   }, [running]);
 
-  function start(query: string, retry = false) {
-    const simulateSearchError = !retry && new URLSearchParams(window.location.search).get('simulateError') === 'search';
-    const run = researchService.start(query, { simulateSearchError });
-    setNow(run.startedAt);
-    setRuns((current) => [run, ...current]);
-    return run;
+  async function start(query: string, selectedMode: RunMode = mode) {
+    setStarting(true);
+    setError('');
+    try {
+      const run = await researchService.start(query, selectedMode);
+      setRuns((current) => [run, ...current]);
+      return run;
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Không tạo được phiên nghiên cứu.');
+      return null;
+    } finally {
+      setStarting(false);
+    }
   }
 
-  return { runs, now, start };
+  return { runs, health, mode, setMode, loading, starting, error, start };
 }

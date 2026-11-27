@@ -319,7 +319,7 @@ select { min-width: 0; width: 100%; padding: 7px 8px; border: 1px solid var(--bo
 .ml-section-heading h2 { color: var(--text-primary); font-size: 17px; letter-spacing: -.015em; }
 .section-detail { margin-top: 5px; font-size: 13px; color: var(--muted) }
 .ml-section h3 { font-size: 13px }
-.dataset-chart { --chart-label: minmax(75px, .54fr); margin: 16px 0 0 }
+.dataset-chart { --chart-label: minmax(145px, 1.1fr); margin: 16px 0 0 }
 .dataset-chart figcaption { font-size: 13px; font-weight: 650; }
 .chart-axis { display: flex; justify-content: space-between; margin: 5px 31px 0 max(82px, calc((100% - 38px) * .2126 + 7px)); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .dataset-chart ul { display: grid; gap: 7px; margin-top: 8px; }
@@ -342,7 +342,7 @@ select { min-width: 0; width: 100%; padding: 7px 8px; border: 1px solid var(--bo
 .embedding-meta dd { font-weight: 650; }
 .embedding-sample { padding: 12px 13px; background: var(--surface-soft); border-radius: var(--radius-control) }
 .embedding-sample p { margin: 4px 0 9px; color: var(--muted); font-size: 13px; }
-.vector { color: var(--action-ink); font-size: 11px; display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.vector { overflow-wrap: anywhere; color: var(--action-ink); font-size: 12px; display: block; gap: 5px; flex-wrap: wrap; margin-top: 6px; font-variant-numeric: tabular-nums; }
 .vector-value { border-radius: 3px; padding: 1px 3px; background: var(--primary-subtle); }
 .table-scroll { position: relative; overflow-x: auto; max-width: 100%; min-width: 0; margin-top: 13px; scrollbar-color: var(--border-control) var(--surface-soft); }
 .table-scroll:focus:not(:focus-visible) { outline: none; }
@@ -503,3 +503,21 @@ select { min-width: 0; width: 100%; padding: 7px 8px; border: 1px solid var(--bo
   .button, .task-chevron { transition: none; }
 }
 
+
+/* Dữ liệu và trạng thái do backend trả về. */
+.app-notice { margin: 20px var(--gutter, 32px) 0; }
+.topbar-mode select { max-width: 190px; color: inherit; background: transparent; border: 0; font: inherit; padding: 5px; }
+.confusion-image { display: block; width: 100%; height: auto; margin: 16px 0; }
+.classification-report { max-width: 100%; overflow-x: auto; font-size: 12px; padding: 12px; background: var(--surface-soft, #f0f6fa); }
+.metric-comparison { display: grid; gap: 20px; margin: 24px 0; }
+.metric-comparison progress { display: block; width: 100%; margin-top: 8px; }
+.saved-sample-button { margin-top: 16px; }
+.report-body table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; }
+.report-body td, .report-body th { padding: 10px; border: 1px solid #dfe7ed; }
+.report-body pre { overflow-x: auto; padding: 16px; background: #f0f6fa; }
+.report-body a { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .topbar-mode { flex-wrap: wrap; gap: 2px; }
+  .topbar-mode select { max-width: 150px; }
+  .dataset-chart li { grid-template-columns: minmax(100px, 1.5fr) minmax(30px, 1fr) 32px; }
+}

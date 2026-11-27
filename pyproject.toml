@@ -1,9 +1,9 @@
 [project]
-name = "agent-find-job"
+name = "ml-research-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "Trợ lý nghiên cứu web kết hợp phân loại chủ đề bằng học máy"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.12,<3.14"
 dependencies = [
     "ddgs>=9.16.1",
     "deepagents>=0.7.38",
@@ -12,9 +12,21 @@ dependencies = [
     "langchain-openai>=1.8.0",
     "langgraph>=1.2.22",
     "tavily>=1.1.0",
+    "fastapi>=0.115",
+    "uvicorn>=0.34",
+    "scikit-learn==1.6.1",
+    "numpy>=2.0",
+    "joblib>=1.4",
+    "requests>=2.32",
 ]
 
 [dependency-groups]
 dev = [
     "langgraph-cli[inmem]>=0.4.43",
+    "pytest>=8.3",
+    "httpx>=0.28",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

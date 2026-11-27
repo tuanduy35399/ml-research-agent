@@ -39,3 +39,8 @@ test-results/
 .idea/shelf/
 .DS_Store
 Thumbs.db
+
+# Sessions and generated application reports
+agent_service/data/
+ML/artifacts/
+**/.ipynb_checkpoints/

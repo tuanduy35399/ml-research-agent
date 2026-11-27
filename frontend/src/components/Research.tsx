@@ -1,7 +1,6 @@
 import { ArrowRight, ArrowUpRight, BrainCircuit, BriefcaseBusiness, ChartNoAxesColumnIncreasing, ChevronDown, CircleHelp, Download, FileText, GitBranch, ListTree, Network, ScanText, Search } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { suggestions } from '../data/researchExamples';
-import { taskLabel } from '../services/mlService';
 import { downloadReport } from '../services/reportExport';
 import { stages } from '../services/researchService';
 import { hrefFor } from '../state/useRoute';
@@ -11,12 +10,12 @@ import { formatDate, RunCode, StatusLabel } from './shared';
 const maxQuery = 1200;
 const suggestionIcons = { network: Network, agent: BrainCircuit, career: BriefcaseBusiness };
 
-export function ResearchComposer({ onStart, unavailable }: { onStart: (query: string) => void; unavailable: boolean }) {
+export function ResearchComposer({ onStart, unavailable, busy }: { onStart: (query: string) => Promise<void>; unavailable: boolean; busy: boolean }) {
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = query.trim();
     if (trimmed.length < 8) {
@@ -24,7 +23,7 @@ export function ResearchComposer({ onStart, unavailable }: { onStart: (query: st
       input.current?.focus();
       return;
     }
-    onStart(trimmed);
+    await onStart(trimmed);
   }
 
   return <div className="research-home page-width">
@@ -41,7 +40,7 @@ export function ResearchComposer({ onStart, unavailable }: { onStart: (query: st
         }} />
         <div className="composer-footer">
           <a className="text-link composer-workflow" href={hrefFor('workflow')}><GitBranch size={16} aria-hidden="true" />Xem quy trình</a>
-          <button className="button button-primary" type="submit">Bắt đầu nghiên cứu<ArrowRight size={18} aria-hidden="true" /></button>
+          <button className="button button-primary" type="submit" disabled={busy}>{busy ? "Đang tạo phiên…" : "Bắt đầu nghiên cứu"}<ArrowRight size={18} aria-hidden="true" /></button>
         </div>
       </form>
       {error && <p className="form-error" id="research-error" role="alert">{error}</p>}
@@ -61,7 +60,8 @@ export function ResearchComposer({ onStart, unavailable }: { onStart: (query: st
 
 const stageIcons = [ListTree, Network, ChartNoAxesColumnIncreasing, Search, FileText];
 
-export function ResearchSession({ run, snapshot, retry }: { run: ResearchRun; snapshot: ResearchSnapshot; retry: () => void }) {
+export function ResearchSession({ run, snapshot, retry, retrying }: { run: ResearchRun; snapshot: ResearchSnapshot; retry: () => Promise<void>; retrying: boolean }) {
+  const demo = run.mode === 'demo';
   const planReady = snapshot.stages.plan.status === 'done';
   const topicsReady = snapshot.stages.classify.status === 'done';
   const reportReady = snapshot.status === 'done';
@@ -70,7 +70,7 @@ export function ResearchSession({ run, snapshot, retry }: { run: ResearchRun; sn
 
   return <div className="page-width page-standard research-session">
     <header className="session-header">
-      <div className="run-meta"><StatusLabel status={snapshot.status} /><span>{formatDate(run.startedAt)}</span><RunCode id={run.id} /><span>Mô phỏng</span></div>
+      <div className="run-meta"><StatusLabel status={snapshot.status} /><span>{formatDate(run.startedAt)}</span><RunCode id={run.id} /><span>{demo ? 'Demo · không gọi API' : 'API thật'}</span></div>
       <h1>{run.title}</h1>
       {run.title !== run.query && <p>{run.query}</p>}
       <div className="actions">
@@ -79,13 +79,13 @@ export function ResearchSession({ run, snapshot, retry }: { run: ResearchRun; sn
         {reportReady && <button className="button button-secondary" type="button" onClick={() => downloadReport(run)}><Download size={17} aria-hidden="true" />Tải Markdown</button>}
       </div>
     </header>
-    {snapshot.status === 'error' && <div className="notice notice-error" role="alert"><span>Đã mô phỏng lỗi tìm kiếm. Hãy chạy lại với cùng câu hỏi để tiếp tục.</span><button className="button button-secondary" onClick={retry}>Chạy lại</button></div>}
+    {snapshot.status === 'error' && <div className="notice notice-error" role="alert"><span>{run.error ?? "Phiên nghiên cứu gặp lỗi. Hãy thử lại."}</span><button className="button button-secondary" onClick={retry} disabled={retrying}>{retrying ? "Đang tạo phiên…" : "Chạy lại"}</button></div>}
     <div className="session-grid">
       <section className="session-tasks" aria-labelledby="tasks-heading">
         {reportReady && <div className="session-summary">
           <h2>Kết quả phiên</h2>
-          <p>{run.tasks.length} nhánh hoàn thành · {run.report.sources.length} nguồn minh họa</p>
-          <p>{run.isExample ? 'Báo cáo tổng hợp các hướng phân tích từ từng nhánh.' : 'Báo cáo lưu đề cương và tiêu chí tìm bằng chứng cho đề tài của bạn.'}</p>
+          <p>{run.tasks.length} nhánh hoàn thành · {run.report.sources.length} nguồn đã truy xuất</p>
+          <p>{demo ? 'Báo cáo demo chưa thu thập bằng chứng trên web.' : 'Báo cáo tổng hợp kết quả nghiên cứu và nguồn web từ từng nhánh.'}</p>
         </div>}
         <div className="section-head"><h2 id="tasks-heading">Câu hỏi nghiên cứu</h2>{planReady && <span>{run.tasks.length} câu hỏi</span>}</div>
         {!planReady ? <div className="empty-inline"><CircleHelp size={19} aria-hidden="true" /><p>Đang lập kế hoạch. Các câu hỏi con sẽ xuất hiện tại đây.</p></div> : <div className="task-list">
@@ -95,16 +95,16 @@ export function ResearchSession({ run, snapshot, retry }: { run: ResearchRun; sn
             return <details className="task-row" key={task.id}>
               <summary>
                 <span className="task-index">{index + 1}</span>
-                <span><strong className="task-question">{task.question}</strong><span className="task-meta">Agent {index + 1}{topicsReady && <span className="tag">{taskLabel(run, task)} · Nhãn mô phỏng</span>}</span></span>
+                <span><strong className="task-question">{task.question}</strong><span className="task-meta">Agent {index + 1}{topicsReady && <span className="tag">{task.topic} · {demo ? "Nhãn demo" : "Nhãn SVM"}</span>}</span></span>
                 <StatusLabel status={agent.status} compact /><ChevronDown className="task-chevron" size={17} aria-hidden="true" />
               </summary>
               <div className="task-details">
                 <p>{task.role}</p>
-                <div className="task-meta">Tìm kiếm Tavily mô phỏng <StatusLabel status={search.status} compact /></div>
+                <div className="task-meta">Tìm kiếm Tavily {demo ? "(demo, không gọi API)" : ""} <StatusLabel status={search.status} compact /></div>
                 {agent.status === 'done' && <p>{task.summary}</p>}
-                {search.status === 'error' && <p>Tìm kiếm mô phỏng gặp lỗi. Dùng nút Chạy lại để thử lại phiên.</p>}
+                {search.status === 'error' && <p>Nhánh nghiên cứu gặp lỗi. Dùng nút Chạy lại để thử lại phiên.</p>}
                 {sources.length > 0 && <div className="task-sources">
-                  <strong id={`sources-${task.id}`}>Nguồn minh họa</strong>
+                  <strong id={`sources-${task.id}`}>Nguồn đã truy xuất</strong>
                   <ul className="inline-sources" aria-labelledby={`sources-${task.id}`}>{sources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.publisher}<ArrowUpRight size={14} aria-hidden="true" /></a></li>)}</ul>
                 </div>}
               </div>
@@ -113,9 +113,9 @@ export function ResearchSession({ run, snapshot, retry }: { run: ResearchRun; sn
         </div>}
       </section>
       <aside className="progress-panel" aria-label="Tiến độ phiên">
-        <div className="section-head"><h2>Tiến độ mô phỏng</h2><strong>{completedStages}/{stages.length + 1} bước</strong></div>
-        <progress aria-label="Số bước mô phỏng đã hoàn thành" max={stages.length + 1} value={completedStages} />
-        <span className="sr-only" role="status">{reportReady ? 'Báo cáo đã sẵn sàng.' : snapshot.status === 'error' ? 'Phiên mô phỏng gặp lỗi.' : activeTitle}</span>
+        <div className="section-head"><h2>Tiến độ xử lý</h2><strong>{completedStages}/{stages.length + 1} bước</strong></div>
+        <progress aria-label="Số bước đã hoàn thành" max={stages.length + 1} value={completedStages} />
+        <span className="sr-only" role="status">{reportReady ? 'Báo cáo đã sẵn sàng.' : snapshot.status === 'error' ? 'Phiên nghiên cứu gặp lỗi.' : activeTitle}</span>
         <ol className="stage-list"><li><ScanText size={17} aria-hidden="true" /><div><strong>Nhận câu hỏi</strong><StatusLabel compact status="done" /></div></li>{stages.map((stage, index) => {
           const Icon = stageIcons[index];
           const state = snapshot.stages[stage.id];
