@@ -2,10 +2,11 @@ from langchain.tools import tool
 from tavily import TavilyClient
 from tavily.exceptions import BadRequestError
 from pathlib import Path
+from uuid import uuid4
 import os
 import re
 
-from .settings import PROJECT_DIR
+from .settings import REPORTS_DIR
 
 @tool(description="Tìm kiếm thông tin mới nhất trên Internet theo từ khóa query.")
 def research_web(query:str, max_reqsult:int=5):
@@ -34,7 +35,7 @@ def research_web(query:str, max_reqsult:int=5):
 def create_report(content: str, name_file:str) -> str:
     # Chỉ cho phép tên file, không cho Agent ghi ra ngoài thư mục reports.
     name = re.sub(r"[^\w-]+", "_", Path(name_file).stem).strip("_")[:100]
-    file_path = PROJECT_DIR / "agent_service" / "reports" / f"{name or 'bao_cao'}.md"
+    file_path = REPORTS_DIR / "drafts" / f"{name or 'bao_cao'}-{uuid4().hex}.md"
     file_path.parent.mkdir(parents=True, exist_ok=True)
     file_path.write_text(content, encoding="utf-8")
-    return f"File duoc luu tai {file_path}."
+    return f"Đã lưu bản nháp {file_path.name}."

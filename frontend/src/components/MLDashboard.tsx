@@ -108,7 +108,7 @@ export function MLDashboard({ mode }: { mode: RunMode }) {
     <div className="ml-top-grid">
       <section className="ml-section dataset-section" aria-labelledby="dataset-title">
         <div className="ml-section-heading"><Database size={19} /><h2 id="dataset-title">Dataset Overview</h2></div>
-        <p className="section-detail">Yahoo Answers Topics · {total.toLocaleString('vi-VN')} mẫu đã lấy · {distribution.length} nhãn</p>
+        <p className="section-detail">{overview.dataset} · {total.toLocaleString('vi-VN')} mẫu đã lấy · {distribution.length} nhãn</p>
         <figure className="dataset-chart" aria-labelledby="chart-title">
           <figcaption id="chart-title">Số mẫu train theo chủ đề</figcaption>
           <ul>{distribution.map((row) => <li key={row.label}><span>{row.label}</span><span className="bar-track" aria-hidden="true"><span style={{ width: `${row.train / maximum * 100}%` }} /></span><strong>{row.train}</strong></li>)}</ul>
@@ -151,7 +151,7 @@ export function MLDashboard({ mode }: { mode: RunMode }) {
       </section>
       <section className="ml-section prediction-section" aria-labelledby="prediction-title">
         <div className="ml-section-heading"><FunctionSquare size={19} /><h2 id="prediction-title">Prediction Playground</h2></div>
-        <p className="section-detail">{mode === 'demo' ? 'Demo phân loại bằng từ khóa. Dùng mẫu đã embedding để kiểm tra SVM thật mà không cần key.' : 'Câu hỏi mới được gửi đến Jina rồi dự đoán bằng SVM đã lưu. Nên nhập tiếng Anh như dữ liệu train.'}</p>
+        <p className="section-detail">{mode === 'demo' ? 'Demo phân loại bằng từ khóa. Dùng mẫu đã embedding để kiểm tra SVM thật mà không cần key.' : 'Jina tạo vector rồi SVM chọn một trong ' + distribution.length + ' nhãn, kể cả khi câu hỏi ngoài phạm vi. Nên nhập tiếng Anh như dữ liệu train.'}</p>
         <form onSubmit={predict}>
           <label htmlFor="prediction-query">Câu hỏi</label>
           <textarea id="prediction-query" value={query} maxLength={1200} disabled={predicting} placeholder="Nhập câu hỏi cần phân loại…" onChange={(event) => { setQuery(event.target.value); setPredictionError(''); setPrediction(null); }} />

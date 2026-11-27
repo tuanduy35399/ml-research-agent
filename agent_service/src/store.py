@@ -21,11 +21,27 @@ def save_run(run):
         temporary.replace(path)
 
 
+def summary_text(content):
+    if isinstance(content, list):
+        return "\n".join(
+            block["text"] for block in content
+            if isinstance(block, dict) and isinstance(block.get("text"), str)
+        )
+    return content if isinstance(content, str) else ""
+
+
+def read_run(path):
+    run = json.loads(path.read_text(encoding="utf-8"))
+    for task in run["tasks"]:
+        task["summary"] = summary_text(task.get("summary"))
+    return run
+
+
 def list_runs():
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     runs = []
     for path in RUNS_DIR.glob("*.json"):
-        runs.append(json.loads(path.read_text(encoding="utf-8")))
+        runs.append(read_run(path))
     return sorted(runs, key=lambda run: run["startedAt"], reverse=True)
 
 
@@ -33,19 +49,20 @@ def get_run(run_id):
     path = RUNS_DIR / f"{run_id}.json"
     if not path.exists():
         return None
-    return json.loads(path.read_text(encoding="utf-8"))
+    return read_run(path)
 
 
-def create_run(query, mode):
+def create_run(query, mode, run_id=None):
     run = {
-        "id": str(uuid4()), "query": query, "title": query,
+        "id": str(run_id or uuid4()), "query": query, "title": query,
         "startedAt": int(time.time() * 1000), "mode": mode,
         "tasks": [], "report": {"title": query, "sections": [], "sources": []},
         "markdown": "", "error": None,
         "snapshot": {
-            "status": "running", "activeStage": "plan", "progress": 0,
+            "status": "running", "activeStage": "plan", "progress": 0, "revision": 0,
             "stages": {stage: {"status": "waiting", "elapsed": None} for stage in STAGES},
             "tasks": {},
+            "aggregation": {"status": "waiting", "elapsed": None},
         },
     }
     save_run(run)

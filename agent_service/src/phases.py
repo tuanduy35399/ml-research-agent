@@ -1,3 +1,6 @@
+import asyncio
+from itertools import count
+
 from .schema import ResearchPlan
 from .promtps import SUBAGENT_RESEARCH_PROMPT
 from deepagents import create_deep_agent
@@ -25,7 +28,7 @@ def prepare_plan(planner: ResearchPlan) -> list[dict]: #tra ve danh sach dict ch
 
 # tao 1 con agent
 
-def build_agent(task: dict):
+def build_agent(task: dict, on_progress=None):
     print(f"func build_agent: Dang xay dung agent {task['agent_id']}...")
     formatted_prompt_sub_agent =SUBAGENT_RESEARCH_PROMPT.format(
         role= task["role"], 
@@ -37,16 +40,34 @@ def build_agent(task: dict):
     )
     sources = []
 
-    @tool(description="Tìm kiếm thông tin trên web và trả nội dung cùng URL nguồn.")
     def search_for_task(query: str, max_reqsult: int = 5):
         result = research_web.invoke({"query": query, "max_reqsult": max_reqsult})
         # Giữ lại chính các URL Tavily đã trả, không lấy URL do LLM tự viết.
         sources.extend(result.get("results", []))
         return result
 
+    description = "Tìm kiếm thông tin trên web và trả nội dung cùng URL nguồn."
+    call_ids = count(1)
+
+    async def tracked_search(query: str, max_reqsult: int = 5):
+        data = {"agent_id": task["agent_id"], "call_id": next(call_ids)}
+        on_progress("search", "running", data)
+        try:
+            result = await asyncio.to_thread(search_for_task, query, max_reqsult)
+        except Exception as error:
+            on_progress("search", "error", {**data, "error": type(error).__name__})
+            raise
+        if result.get("error"):
+            on_progress("search", "error", {**data, "error": "Công cụ yêu cầu sửa truy vấn."})
+        else:
+            on_progress("search", "done", {**data, "sources": result.get("results", [])})
+        return result
+
+    search_tool = tool("search_for_task", description=description)(tracked_search if on_progress else search_for_task)
+
     agent= create_deep_agent(model=get_llm(),
                              backend=StateBackend(),
-                             tools=[search_for_task],
+                             tools=[search_tool],
                              system_prompt=formatted_prompt_sub_agent)
 
     print(f"Xay dung xong agent {task['agent_id']}")
@@ -72,9 +93,9 @@ def run_agent_sync(task: dict) ->dict:
             "sources": sources,
     }
 
-async def run_agent_async(task: dict) ->dict:
+async def run_agent_async(task: dict, on_progress=None) ->dict:
     
-    agent, agent_input, sources= build_agent(task)
+    agent, agent_input, sources= build_agent(task, on_progress)
     print(f"[{task["agent_id"]}] | Dang tien hanh nghien cuu")
     result= await agent.ainvoke(agent_input, config={"recursion_limit": 60})
     print(f"[{task['agent_id']}] | Hoan thanh cong viec!!")

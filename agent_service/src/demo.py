@@ -27,9 +27,7 @@ async def run_demo(query, on_progress):
     )
     tasks = prepare_plan(plan)
     on_progress("plan", "done", tasks)
-    on_progress("embedding", "running")
-    await asyncio.sleep(0.3)
-    on_progress("embedding", "done")
+    on_progress("embedding", "skipped")
     on_progress("classify", "running")
     for task in tasks:
         task["topic"] = demo_topic(task["sub_query"])
@@ -52,6 +50,7 @@ async def run_demo(query, on_progress):
 
     results = await asyncio.gather(*(research_task(task) for task in tasks))
     on_progress("agents", "done")
+    on_progress("aggregation", "skipped")
     on_progress("report", "running")
     await asyncio.sleep(0.4)
     paragraphs = [

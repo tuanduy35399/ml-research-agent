@@ -36,7 +36,7 @@ function App() {
     {error && <div className="notice notice-error app-notice" role="alert">{error}</div>}
     {loading && <p className="page-width page-standard" role="status">Đang kết nối backend…</p>}
     {!loading && page === 'research' && (run && snapshot ? <ResearchSession run={run} snapshot={snapshot} retry={() => startRun(run.query, run.mode)} retrying={starting} /> : <ResearchComposer key={composerKey} onStart={startRun} busy={starting} unavailable={!!runId && !run} />)}
-    {!loading && page === 'workflow' && <Workflow key={activeRun?.id ?? 'overview'} run={activeRun} snapshot={snapshot} />}
+    {!loading && page === 'workflow' && <Workflow key={activeRun?.id ?? 'overview'} run={activeRun} />}
     {!loading && page === 'ml' && <MLDashboard mode={mode} />}
     {!loading && page === 'reports' && <Reports reports={reports} runId={runId} />}
   </AppShell>;

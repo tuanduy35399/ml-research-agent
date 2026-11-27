@@ -83,7 +83,7 @@ export function AppShell({ page, run, recent, onNew, children, mode, onModeChang
         <div className="breadcrumb"><span>Không gian nghiên cứu</span><ChevronRight size={14} aria-hidden="true" /><strong>{pageLabel}</strong></div>
         <div className="topbar-mode">
           <span className="mode-dot" aria-hidden="true" />
-          <select aria-label="Chế độ xử lý" value={mode} onChange={(event) => onModeChange(event.target.value as RunMode)}>
+          <select aria-label="Chế độ xử lý" value={mode} disabled={!health} onChange={(event) => onModeChange(event.target.value as RunMode)}>
             <option value="demo">Demo · không cần API</option>
             <option value="live">API thật</option>
           </select>

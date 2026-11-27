@@ -16,6 +16,7 @@ from langchain_core.runnables import RunnableLambda
 from sklearn.metrics import accuracy_score
 
 from agent_service.src import api, ml_service, phases, pipeline, research_service, store
+from agent_service.src import tools
 from agent_service.src.schema import ResearchPlan, Sub_Agent
 from agent_service.src.settings import RESULTS_DIR
 
@@ -62,7 +63,9 @@ def test_demo_end_to_end_and_persistent_report(client):
     run_id = response.json()["id"]
     run = client.get(f"/api/research/{run_id}").json()
     assert run["snapshot"]["status"] == "done"
-    assert all(step["status"] == "done" for step in run["snapshot"]["stages"].values())
+    assert run["snapshot"]["stages"]["embedding"]["status"] == "skipped"
+    assert all(step["status"] == "done" for name, step in run["snapshot"]["stages"].items() if name != "embedding")
+    assert all(task["search"]["status"] == "skipped" for task in run["snapshot"]["tasks"].values())
     assert [task["topic"] for task in run["tasks"]] == ["Education & Reference", "Health", "Business & Finance"]
     assert run["report"]["sources"] == []
     assert "demo" in run["markdown"].lower()
@@ -111,6 +114,41 @@ def test_server_restart_does_not_leave_run_processing_forever():
         restored = client.get(f"/api/research/{run['id']}").json()
         assert restored["snapshot"]["status"] == "error"
         assert "khởi động lại" in restored["error"]
+
+
+def test_legacy_task_normalizes_text_blocks_without_inventing_search_calls(client):
+    run = store.create_run("Phiên cũ đã lưu kết quả dưới dạng text block", "live")
+    run["snapshot"].pop("revision")
+    run["tasks"].append({"id": "a", "summary": [{"type": "text", "text": "Kết quả cũ."}]})
+    run["snapshot"]["tasks"]["a"] = {"agent": {"status": "done"}, "search": {"status": "done"}}
+    store.save_run(run)
+    restored = client.get(f"/api/research/{run['id']}").json()
+    assert restored["tasks"][0]["summary"] == "Kết quả cũ."
+    assert "calls" not in restored["snapshot"]["tasks"]["a"]["search"]
+
+
+def test_idempotent_post_reuses_only_matching_request(client):
+    request_id = str(uuid4())
+    body = {"query": "Câu hỏi chống tạo trùng khi mất mạng", "requestId": request_id}
+    assert client.post("/api/research", json=body).json()["id"] == request_id
+    assert client.post("/api/research", json=body).json()["id"] == request_id
+    assert len(client.get("/api/research").json()) == 1
+    assert client.post("/api/research", json={**body, "query": "Đây là câu hỏi hoàn toàn khác"}).status_code == 409
+
+
+def test_report_tool_keeps_runs_outside_tracked_reports(monkeypatch, tmp_path):
+    monkeypatch.setattr(tools, "REPORTS_DIR", tmp_path)
+    for content in ["First result", "Second result"]:
+        response = tools.create_report.invoke({"name_file": "final_report.md", "content": content})
+        assert str(tmp_path) not in response
+    assert sorted(path.read_text() for path in (tmp_path / "drafts").glob("*.md")) == ["First result", "Second result"]
+
+
+def test_report_sections_preserve_code_fence_contents():
+    markdown = "# Tiêu đề\n\n## Ví dụ\n\n```sh\n# ghi chú\n## giữ trong code\n```\n\n## Kết quả\nNội dung"
+    report = research_service.make_report("Tiêu đề", markdown, [])
+    assert [s["title"] for s in report["sections"]] == ["Ví dụ", "Kết quả"]
+    assert "## giữ trong code" in report["sections"][0]["paragraphs"][0]
 
 
 class LocalTestModel(BaseChatModel):
@@ -194,6 +232,36 @@ def test_live_pipeline_with_mocked_providers(client, monkeypatch):
     assert run["report"]["sources"][0]["url"] == "https://example.org/source"
     assert all(task["sourceIds"] == ["source-1"] for task in run["tasks"])
     assert "Báo cáo test" in run["markdown"]
+    snapshot = run["snapshot"]
+    assert snapshot["aggregation"]["status"] == "done"
+    assert snapshot["stages"]["embedding"]["dimensions"] == 1024
+    assert len(snapshot["stages"]["embedding"]["preview"]) == 8
+    assert snapshot["stages"]["embedding"]["endedAt"] >= snapshot["stages"]["embedding"]["startedAt"]
+    for state in snapshot["tasks"].values():
+        assert state["search"]["status"] == "done"
+        assert len(state["search"]["calls"]) == 1
+        assert state["search"]["calls"][0]["resultCount"] == 1
+
+
+def test_search_events_distinguish_calls_and_stop_at_terminal_snapshot():
+    run = store.create_run("Câu hỏi kiểm tra trạng thái tìm kiếm", "live")
+    emit = research_service.progress_callback(run)
+    task = {"agent_id": "a", "sub_query": "Một câu hỏi", "english_query": "One question", "role": "Agent"}
+    emit("plan", "running")
+    emit("plan", "done", [task])
+    emit("task", "running", task)
+    state = run["snapshot"]["tasks"]["a"]
+    assert state["search"]["status"] == "waiting"
+    emit("search", "running", {"agent_id": "a", "call_id": 1})
+    emit("search", "running", {"agent_id": "a", "call_id": 2})
+    emit("search", "error", {"agent_id": "a", "call_id": 1, "error": "Tavily từ chối truy vấn."})
+    assert state["search"]["status"] == "running"
+    emit("search", "done", {"agent_id": "a", "call_id": 2, "sources": [{"url": "https://example.org/"}]})
+    assert state["search"]["status"] == "done"
+    assert [call["status"] for call in state["search"]["calls"]] == ["error", "done"]
+    run["snapshot"]["status"] = "done"
+    emit("search", "running", {"agent_id": "a", "call_id": 3})
+    assert len(state["search"]["calls"]) == 2
 
 
 def test_extract_report_uses_tool_content_before_confirmation_message():

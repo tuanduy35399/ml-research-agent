@@ -1,17 +1,17 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { AlertCircle, Check, Circle, LoaderCircle } from 'lucide-react';
+import { AlertCircle, Check, Circle, LoaderCircle, SkipForward } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Status } from '../types';
 
 export function MarkdownContent({ children, compact = false }: { children: string; compact?: boolean }) {
   return <div className={compact ? 'markdown-content markdown-compact' : 'markdown-content'}>
-    <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{children}</ReactMarkdown>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: ({ alt }) => alt ? <span>{alt}</span> : null }}>{children}</ReactMarkdown>
   </div>;
 }
 
-export const statusLabels = { waiting: 'Đang chờ', running: 'Đang xử lý', done: 'Hoàn thành', error: 'Có lỗi' };
-const statusIcons = { waiting: Circle, running: LoaderCircle, done: Check, error: AlertCircle };
+export const statusLabels = { waiting: 'Đang chờ', running: 'Đang xử lý', done: 'Hoàn thành', error: 'Có lỗi', skipped: 'Bỏ qua' };
+const statusIcons = { waiting: Circle, running: LoaderCircle, done: Check, error: AlertCircle, skipped: SkipForward };
 
 export function StatusLabel({ status, compact = false }: { status: Status; compact?: boolean }) {
   const Icon = statusIcons[status];
@@ -32,5 +32,5 @@ export function RunCode({ id }: { id: string }) {
 }
 
 export function formatDuration(duration: number | null) {
-  return duration === null ? '—' : `${(duration / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} giây`;
+  return duration === null ? '—' : duration < 1000 ? `${duration} ms` : `${(duration / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} giây`;
 }

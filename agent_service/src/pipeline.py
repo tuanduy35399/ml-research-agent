@@ -28,7 +28,7 @@ def build_research_pipeline(on_progress):
     plan_chain = LEADER_PROMPT | llm.with_structured_output(ResearchPlan)
 
     async def plan_questions(user_input):
-        on_progress("plan", "running")
+        on_progress("plan", "running", {"model": llm.model_name} if getattr(llm, "model_name", None) else None)
         return await plan_chain.ainvoke(user_input)
 
     def prepare_tasks(planner):
@@ -46,7 +46,12 @@ def build_research_pipeline(on_progress):
             config=classifier.embedding_config,
             request_interval=0, request_timeout=60, max_retries=2,
         )
-        on_progress("embedding", "done")
+        on_progress("embedding", "done", {
+            "model": classifier.embedding_config["model"],
+            "dimensions": vectors.shape[1],
+            "batchSize": len(questions),
+            "preview": vectors[0, :8].tolist(),
+        })
         on_progress("classify", "running")
         labels = classifier.model.predict(vectors)
         for task, label in zip(tasks, labels):
@@ -60,14 +65,21 @@ def build_research_pipeline(on_progress):
 
     async def research_one_task(task):
         on_progress("task", "running", task)
-        result = await run_agent_async(task)
+        try:
+            result = await run_agent_async(task, on_progress)
+        except Exception as error:
+            on_progress("task", "error", {**task, "error": type(error).__name__})
+            raise
         on_progress("task", "done", result)
         return result
 
     def prepare_report(results):
         on_progress("agents", "done")
-        on_progress("report", "running")
-        return merge_results(results)
+        on_progress("aggregation", "running")
+        merged = merge_results(results)
+        on_progress("aggregation", "done")
+        on_progress("report", "running", {"model": llm.model_name} if getattr(llm, "model_name", None) else None)
+        return merged
 
     nguoi_phan_xu = create_deep_agent(
         model=llm,

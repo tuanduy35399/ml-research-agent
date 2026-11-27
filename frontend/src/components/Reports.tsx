@@ -44,11 +44,12 @@ function ReportReader({ run }: { run: ResearchRun }) {
         <MarkdownContent>{section.paragraphs.join('\n\n')}</MarkdownContent>
         {section.sourceIds.map((id) => {
           const number = report.sources.findIndex((source) => source.id === id) + 1;
+          if (!number) return null;
           return <button type="button" className="citation" key={id} aria-label={`Xem nguồn ${number}`} onClick={() => goTo(`reference-${id}`)}>{number}</button>;
         })}
       </section>)}
       <section className="report-section report-references" aria-labelledby="report-references"><h3 id="report-references" tabIndex={-1}>Nguồn tham khảo</h3>
-        {report.sources.length ? <><p>Các URL dưới đây được công cụ tìm kiếm trả về trong phiên. Cần đọc nguồn gốc trước khi sử dụng trong báo cáo học thuật.</p><ol>{report.sources.map((source) => <li key={source.id} id={`reference-${source.id}`} tabIndex={-1}><a href={source.url} target="_blank" rel="noreferrer"><div><strong>{source.publisher}</strong><span>{source.title}</span></div><ArrowUpRight size={16} aria-hidden="true" /></a></li>)}</ol></> : <p>Phiên này chưa truy xuất nguồn web. Báo cáo demo không dùng để kết luận về đề tài.</p>}
+        {report.sources.length ? <><p>Các URL dưới đây được công cụ tìm kiếm trả về trong phiên. Cần đọc nguồn gốc trước khi sử dụng trong báo cáo học thuật.</p><ol>{report.sources.map((source) => <li key={source.id} id={`reference-${source.id}`} tabIndex={-1}><a href={source.url} target="_blank" rel="noreferrer"><div><strong>{source.publisher}</strong><span>{source.title}</span></div><ArrowUpRight size={16} aria-hidden="true" /></a></li>)}</ol></> : <p>{run.mode === 'demo' ? 'Phiên demo bỏ qua truy xuất nguồn web.' : 'Phiên này chưa thu được nguồn web.'}</p>}
       </section>
       <a className="text-link" href={hrefFor('research', run.id)}>Xem phiên nghiên cứu <ArrowRight size={16} aria-hidden="true" /></a>
       </div>

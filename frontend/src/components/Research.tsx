@@ -23,7 +23,7 @@ export function ResearchComposer({ onStart, unavailable, busy }: { onStart: (que
       input.current?.focus();
       return;
     }
-    await onStart(trimmed);
+    if (!busy) await onStart(trimmed);
   }
 
   return <div className="research-home page-width">
@@ -36,7 +36,7 @@ export function ResearchComposer({ onStart, unavailable, busy }: { onStart: (que
       <form className="composer" onSubmit={submit}>
         <label className="sr-only" htmlFor="research-query">Câu hỏi nghiên cứu</label>
         <textarea ref={input} id="research-query" value={query} aria-invalid={error ? true : undefined} aria-describedby={error ? 'research-error' : undefined} maxLength={maxQuery} placeholder="Nhập một câu hỏi hoặc đề tài bạn muốn tìm hiểu…" onChange={(event) => { setQuery(event.target.value); setError(''); }} onKeyDown={(event) => {
-          if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
+          if (!busy && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
         }} />
         <div className="composer-footer">
           <a className="text-link composer-workflow" href={hrefFor('workflow')}><GitBranch size={16} aria-hidden="true" />Xem quy trình</a>
@@ -66,7 +66,7 @@ export function ResearchSession({ run, snapshot, retry, retrying }: { run: Resea
   const topicsReady = snapshot.stages.classify.status === 'done';
   const reportReady = snapshot.status === 'done';
   const activeTitle = stages.find((stage) => stage.id === snapshot.activeStage)?.title;
-  const completedStages = stages.filter(({ id }) => snapshot.stages[id].status === 'done').length + 1;
+  const completedStages = stages.filter(({ id }) => ['done', 'skipped'].includes(snapshot.stages[id].status)).length + 1;
 
   return <div className="page-width page-standard research-session">
     <header className="session-header">
@@ -91,7 +91,7 @@ export function ResearchSession({ run, snapshot, retry, retrying }: { run: Resea
         {!planReady ? <div className="empty-inline"><CircleHelp size={19} aria-hidden="true" /><p>{snapshot.stages.plan.status === 'error' ? 'Chưa có câu hỏi con vì bước lập kế hoạch gặp lỗi.' : 'Đang lập kế hoạch. Các câu hỏi con sẽ xuất hiện tại đây.'}</p></div> : <div className="task-list">
           {run.tasks.map((task, index) => {
             const { agent, search } = snapshot.tasks[task.id];
-            const sources = search.status === 'done' ? run.report.sources.filter((source) => task.sourceIds.includes(source.id)) : [];
+            const sources = run.report.sources.filter((source) => task.sourceIds.includes(source.id));
             return <details className="task-row" key={task.id}>
               <summary>
                 <span className="task-index">{index + 1}</span>
@@ -100,9 +100,9 @@ export function ResearchSession({ run, snapshot, retry, retrying }: { run: Resea
               </summary>
               <div className="task-details">
                 <p>{task.role}</p>
-                <div className="task-meta">Tìm kiếm Tavily {demo ? "(demo, không gọi API)" : ""} <StatusLabel status={search.status} compact /></div>
+                <div className="task-meta">Tìm kiếm Tavily {demo ? <StatusLabel status="skipped" compact /> : search.calls ? <StatusLabel status={search.status} compact /> : '· Phiên cũ chưa ghi trạng thái riêng'}</div>
                 {agent.status === 'done' && task.summary && <MarkdownContent compact>{task.summary}</MarkdownContent>}
-                {search.status === 'error' && <p>Nhánh nghiên cứu gặp lỗi. Dùng nút Chạy lại để thử lại phiên.</p>}
+                {agent.status === 'error' && <p>{agent.error ?? 'Nhánh nghiên cứu gặp lỗi.'}</p>}
                 {sources.length > 0 && <div className="task-sources">
                   <strong id={`sources-${task.id}`}>Nguồn đã truy xuất</strong>
                   <ul className="inline-sources" aria-labelledby={`sources-${task.id}`}>{sources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.publisher}<ArrowUpRight size={14} aria-hidden="true" /></a></li>)}</ul>
@@ -115,7 +115,7 @@ export function ResearchSession({ run, snapshot, retry, retrying }: { run: Resea
       <aside className="progress-panel" aria-label="Tiến độ phiên">
         <div className="section-head"><h2>Tiến độ xử lý</h2><strong>{completedStages}/{stages.length + 1} bước</strong></div>
         <progress aria-label="Số bước đã hoàn thành" max={stages.length + 1} value={completedStages} />
-        <span className="sr-only" role="status">{reportReady ? 'Báo cáo đã sẵn sàng.' : snapshot.status === 'error' ? 'Phiên nghiên cứu gặp lỗi.' : activeTitle}</span>
+        <span className="sr-only" role="status">{reportReady ? 'Báo cáo đã sẵn sàng.' : snapshot.status === 'error' ? 'Phiên nghiên cứu gặp lỗi.' : snapshot.activeStage === 'aggregation' ? 'Đang gộp kết quả.' : activeTitle}</span>
         <ol className="stage-list"><li><ScanText size={17} aria-hidden="true" /><div><strong>Nhận câu hỏi</strong><StatusLabel compact status="done" /></div></li>{stages.map((stage, index) => {
           const Icon = stageIcons[index];
           const state = snapshot.stages[stage.id];

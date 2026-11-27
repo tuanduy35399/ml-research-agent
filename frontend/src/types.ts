@@ -1,4 +1,4 @@
-export type Status = 'waiting' | 'running' | 'done' | 'error';
+export type Status = 'waiting' | 'running' | 'done' | 'error' | 'skipped';
 export type StageId = 'plan' | 'embedding' | 'classify' | 'agents' | 'report';
 export type RunMode = 'demo' | 'live';
 
@@ -43,14 +43,28 @@ export interface ResearchReport {
 export interface StepState {
   status: Status;
   elapsed: number | null;
+  startedAt?: number;
+  endedAt?: number;
+  model?: string;
+  dimensions?: number;
+  batchSize?: number;
+  preview?: number[];
+  error?: string;
+}
+
+export interface SearchCall extends StepState {
+  id: number;
+  resultCount?: number;
 }
 
 export interface ResearchSnapshot {
   status: Status;
-  activeStage: StageId | null;
+  activeStage: StageId | 'aggregation' | null;
   progress: number;
   stages: Record<StageId, StepState>;
-  tasks: Record<string, { agent: StepState; search: StepState }>;
+  tasks: Record<string, { agent: StepState; search: StepState & { calls?: SearchCall[] } }>;
+  aggregation?: StepState;
+  revision?: number;
 }
 
 export interface ResearchRun {

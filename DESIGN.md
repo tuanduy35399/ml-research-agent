@@ -16,7 +16,7 @@ colors:
   border: '#DFE7ED'
   border-control: '#7890A5'
   success: '#16A34A'
-  success-ink: '#15803D'
+  success-ink: '#146C36'
   warning: '#D97706'
   warning-ink: '#A35306'
   error: '#DC2626'
@@ -70,7 +70,7 @@ components:
 
 ## Overview
 
-Workspace Ocean Blue cho sinh viên đặt câu hỏi, theo dõi từng Agent và đọc báo cáo. Người xem có thể chuyển từ kết quả sang sơ đồ của cùng phiên. ML Dashboard giải thích thiết kế dự kiến và dữ liệu cần cho đánh giá.
+Workspace Ocean Blue cho sinh viên đặt câu hỏi, theo dõi từng Agent và đọc báo cáo. Người xem có thể chuyển giữa Sơ đồ, Timeline và báo cáo của cùng phiên. ML Dashboard trình bày dữ liệu đánh giá đã xuất từ Colab.
 
 ## Colors
 
@@ -95,8 +95,8 @@ Bo 8 px cho control, 14 px cho panel đồ thị, 16 px cho composer. Dùng chun
 ## Components
 
 - Composer có một hành động chính, gợi ý điền sẵn và thông báo lỗi cạnh ô nhập.
-- Phiên nghiên cứu đếm bước mô phỏng đã hoàn thành. Mỗi câu hỏi con mở được trạng thái Agent, kết quả và nguồn mẫu.
-- Workflow phân biệt node LLM, dữ liệu, ML, Agent và tool bằng icon có chú giải. Tavily trao đổi với từng Agent. Panel cạnh sơ đồ có bộ chọn node dùng được bằng bàn phím.
+- Phiên nghiên cứu hiển thị các giai đoạn, trạng thái Agent, kết quả và nguồn đã truy xuất nếu có.
+- Workflow xếp luồng từ trên xuống và sinh hàng Agent theo số câu hỏi con. Tavily nằm dưới Agent đã gọi công cụ. Timeline mở chi tiết theo nhóm và là chế độ mặc định trên điện thoại. Panel của sơ đồ có bộ chọn bước dùng được bằng bàn phím.
 - Pipeline ML dùng nút chọn giai đoạn và giải thích đầu vào, đầu ra. Phép đánh giá thiếu dữ liệu có hướng dẫn về dữ liệu cần thiết.
 - Báo cáo có mục lục, trích dẫn lấy nét tới nguồn, tải Markdown và sao chép.
 
@@ -104,5 +104,5 @@ Bo 8 px cho control, 14 px cho panel đồ thị, 16 px cho composer. Dùng chun
 
 - Đặt nhãn mô phỏng cạnh số liệu và nội dung minh họa. Luồng trong mã diễn giải cấu trúc Python.
 - Giữ focus rõ, vùng bấm thao tác tối thiểu 24 px và giảm chuyển động theo cài đặt thiết bị.
-- Hiệu ứng chỉ xuất hiện khi trạng thái hoặc đường xử lý thay đổi, có số vòng hữu hạn.
+- Cạnh chuyển động khi nối tới bước đang chạy. Tôn trọng cài đặt giảm chuyển động.
 

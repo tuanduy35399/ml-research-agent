@@ -50,7 +50,7 @@ Luồng thật giữ cách lắp `RunnableLambda` của dự án ban đầu. `pr
 | Method | Endpoint | Mục đích |
 | --- | --- | --- |
 | GET | `/api/health` | Trạng thái backend, model và tên key còn thiếu; không trả giá trị key |
-| POST | `/api/research` | Tạo phiên với `{ "query": "...", "mode": "demo" }`; trả 202 và mã phiên |
+| POST | `/api/research` | Tạo phiên với `{ "query": "...", "mode": "demo" }`; trả 202 và mã phiên. Có thể gửi thêm `requestId` là UUID để gửi lại cùng một yêu cầu sau khi mất kết nối. |
 | GET | `/api/research` | Lịch sử, trạng thái các bước, các nhánh và báo cáo |
 | GET | `/api/research/{id}` | Xem một phiên |
 | GET | `/api/research/{id}/report` | Tải Markdown; trả 409 khi chưa hoàn thành |
@@ -61,6 +61,8 @@ Luồng thật giữ cách lắp `RunnableLambda` của dự án ban đầu. `pr
 | POST | `/api/ml/predict` | `{ "questions": ["..."], "mode": "demo" }`; live dùng Jina và SVM |
 
 Phiên và Markdown được lưu trong `agent_service/data/`, không cần database. Giao diện lấy tiến độ mỗi giây khi có phiên đang chạy. Tác vụ nền thuộc tiến trình FastAPI; nếu server khởi động lại giữa phiên, phiên đó được đánh dấu lỗi để người dùng chạy lại.
+
+Agent Workflow dùng cùng dữ liệu phiên cho Sơ đồ và Timeline. Mỗi phiên mới ghi thời điểm xử lý, dữ liệu embedding rút gọn và từng lượt chạy công cụ tìm kiếm. Một lượt có thể kết thúc ngay khi truy vấn bị từ chối cục bộ. Các phiên cũ vẫn xem được, với trạng thái công cụ chỉ xuất hiện khi có dữ liệu tương ứng. Bản nháp do công cụ tạo báo cáo lưu vào `agent_service/data/reports/drafts/`. Route tải dùng Markdown theo ID phiên.
 
 ## Những file cần đọc khi báo cáo
 

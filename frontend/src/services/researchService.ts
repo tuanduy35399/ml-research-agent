@@ -11,16 +11,18 @@ export const stages: { id: StageId; title: string; detail: string }[] = [
 
 export const researchService = {
   health() {
-    return apiRequest<Health>('/api/health');
+    return apiRequest<Health>('/api/health', { signal: AbortSignal.timeout(15000) });
   },
   list(signal?: AbortSignal) {
-    return apiRequest<ResearchRun[]>('/api/research', { signal });
+    const timeout = AbortSignal.timeout(15000);
+    return apiRequest<ResearchRun[]>('/api/research', { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   },
-  start(query: string, mode: RunMode) {
+  start(query: string, mode: RunMode, requestId?: string) {
     return apiRequest<ResearchRun>('/api/research', {
       method: 'POST',
+      signal: AbortSignal.timeout(15000),
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, mode }),
+      body: JSON.stringify({ query, mode, requestId }),
     });
   },
 };

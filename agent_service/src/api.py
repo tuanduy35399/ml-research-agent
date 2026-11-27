@@ -3,6 +3,7 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from threading import Lock
 from typing import Literal
 from uuid import UUID
 
@@ -14,13 +15,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from . import ml_service, store
-from .research_service import execute_research
+from .research_service import execute_research, fail_run
 from .settings import DEFAULT_MODE, PROJECT_DIR, REPORTS_DIR, RESULTS_DIR, missing_api_keys
 
 
 class ResearchRequest(BaseModel):
     query: str = Field(min_length=8, max_length=1200)
     mode: Literal["demo", "live"] = "demo"
+    requestId: UUID | None = None
 
     @field_validator("query", mode="before")
     @classmethod
@@ -45,15 +47,7 @@ async def lifespan(app):
     # Tác vụ nền không tự chạy tiếp sau khi server tắt. Ghi rõ để UI cho chạy lại.
     for run in store.list_runs():
         if run["snapshot"]["status"] == "running":
-            run["snapshot"]["status"] = "error"
-            run["error"] = "Server đã khởi động lại khi phiên đang chạy. Hãy tạo lại phiên với cùng câu hỏi."
-            stage = run["snapshot"]["activeStage"]
-            if stage:
-                run["snapshot"]["stages"][stage]["status"] = "error"
-            for task in run["snapshot"]["tasks"].values():
-                for step in task.values():
-                    if step["status"] == "running":
-                        step["status"] = "error"
+            fail_run(run, "Server đã khởi động lại khi phiên đang chạy. Hãy tạo lại phiên với cùng câu hỏi.")
             store.save_run(run)
     yield
 
@@ -101,14 +95,22 @@ def list_research():
     return store.list_runs()
 
 
+start_lock = Lock()
+
+
 @app.post("/api/research", status_code=202)
 def start_research(body: ResearchRequest, background_tasks: BackgroundTasks):
-    if body.mode == "live":
-        missing = missing_api_keys()
-        if missing:
-            raise HTTPException(503, "Chưa cấu hình: " + ", ".join(missing))
-        require_model()
-    run = store.create_run(body.query, body.mode)
+    with start_lock:
+        if body.requestId and (existing := store.get_run(str(body.requestId))):
+            if (existing["query"], existing["mode"]) != (body.query, body.mode):
+                raise HTTPException(409, "Mã yêu cầu đã được dùng cho câu hỏi khác.")
+            return existing
+        if body.mode == "live":
+            missing = missing_api_keys()
+            if missing:
+                raise HTTPException(503, "Chưa cấu hình: " + ", ".join(missing))
+            require_model()
+        run = store.create_run(body.query, body.mode, body.requestId)
     background_tasks.add_task(execute_research, run)
     return run
 
