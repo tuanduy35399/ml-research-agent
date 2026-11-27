@@ -1,0 +1,129 @@
+import { ArrowRight, ArrowUpRight, BrainCircuit, BriefcaseBusiness, ChartNoAxesColumnIncreasing, ChevronDown, CircleHelp, Download, FileText, GitBranch, ListTree, Network, ScanText, Search } from 'lucide-react';
+import { useRef, useState, type FormEvent } from 'react';
+import { suggestions } from '../data/researchExamples';
+import { taskLabel } from '../services/mlService';
+import { downloadReport } from '../services/reportExport';
+import { stages } from '../services/researchService';
+import { hrefFor } from '../state/useRoute';
+import type { ResearchRun, ResearchSnapshot } from '../types';
+import { formatDate, RunCode, StatusLabel } from './shared';
+
+const maxQuery = 1200;
+const suggestionIcons = { network: Network, agent: BrainCircuit, career: BriefcaseBusiness };
+
+export function ResearchComposer({ onStart, unavailable }: { onStart: (query: string) => void; unavailable: boolean }) {
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState('');
+  const input = useRef<HTMLTextAreaElement>(null);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = query.trim();
+    if (trimmed.length < 8) {
+      setError('Nhập câu hỏi nghiên cứu có ít nhất 8 ký tự.');
+      input.current?.focus();
+      return;
+    }
+    onStart(trimmed);
+  }
+
+  return <div className="research-home page-width">
+    <section aria-labelledby="research-heading">
+      <header className="research-intro">
+        <h1 id="research-heading">Bạn muốn nghiên cứu điều gì?</h1>
+        <p>Đặt câu hỏi để theo dõi cách các Agent phân tích đề tài và tổng hợp báo cáo.</p>
+      </header>
+      {unavailable && <p className="notice" role="status">Không tìm thấy phiên này. Bạn có thể bắt đầu phiên mới bên dưới.</p>}
+      <form className="composer" onSubmit={submit}>
+        <label className="sr-only" htmlFor="research-query">Câu hỏi nghiên cứu</label>
+        <textarea ref={input} id="research-query" value={query} aria-invalid={error ? true : undefined} aria-describedby={error ? 'research-error' : undefined} maxLength={maxQuery} placeholder="Nhập một câu hỏi hoặc đề tài bạn muốn tìm hiểu…" onChange={(event) => { setQuery(event.target.value); setError(''); }} onKeyDown={(event) => {
+          if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
+        }} />
+        <div className="composer-footer">
+          <a className="text-link composer-workflow" href={hrefFor('workflow')}><GitBranch size={16} aria-hidden="true" />Xem quy trình</a>
+          <button className="button button-primary" type="submit">Bắt đầu nghiên cứu<ArrowRight size={18} aria-hidden="true" /></button>
+        </div>
+      </form>
+      {error && <p className="form-error" id="research-error" role="alert">{error}</p>}
+    </section>
+    <section className="suggestions" aria-labelledby="suggestions-heading">
+      <h2 id="suggestions-heading">Chủ đề gợi ý</h2>
+      <div className="suggestion-list">{suggestions.map(({ title, detail, query, icon }) => {
+        const Icon = suggestionIcons[icon];
+        return <button className="suggestion" key={title} onClick={() => { setQuery(query); setError(''); input.current?.focus(); }}>
+          <Icon className="suggestion-icon" size={19} aria-hidden="true" />
+          <span><strong>{title}</strong><small>{detail}</small></span><ArrowUpRight className="suggestion-arrow" size={16} aria-hidden="true" />
+        </button>;
+      })}</div>
+    </section>
+  </div>;
+}
+
+const stageIcons = [ListTree, Network, ChartNoAxesColumnIncreasing, Search, FileText];
+
+export function ResearchSession({ run, snapshot, retry }: { run: ResearchRun; snapshot: ResearchSnapshot; retry: () => void }) {
+  const planReady = snapshot.stages.plan.status === 'done';
+  const topicsReady = snapshot.stages.classify.status === 'done';
+  const reportReady = snapshot.status === 'done';
+  const activeTitle = stages.find((stage) => stage.id === snapshot.activeStage)?.title;
+  const completedStages = stages.filter(({ id }) => snapshot.stages[id].status === 'done').length + 1;
+
+  return <div className="page-width page-standard research-session">
+    <header className="session-header">
+      <div className="run-meta"><StatusLabel status={snapshot.status} /><span>{formatDate(run.startedAt)}</span><RunCode id={run.id} /><span>Mô phỏng</span></div>
+      <h1>{run.title}</h1>
+      {run.title !== run.query && <p>{run.query}</p>}
+      <div className="actions">
+        {reportReady && <a className="button button-primary" href={hrefFor('reports', run.id)}>Đọc báo cáo<ArrowRight size={17} aria-hidden="true" /></a>}
+        <a className="button button-secondary" href={hrefFor('workflow', run.id)}><GitBranch size={17} aria-hidden="true" />Xem workflow</a>
+        {reportReady && <button className="button button-secondary" type="button" onClick={() => downloadReport(run)}><Download size={17} aria-hidden="true" />Tải Markdown</button>}
+      </div>
+    </header>
+    {snapshot.status === 'error' && <div className="notice notice-error" role="alert"><span>Đã mô phỏng lỗi tìm kiếm. Hãy chạy lại với cùng câu hỏi để tiếp tục.</span><button className="button button-secondary" onClick={retry}>Chạy lại</button></div>}
+    <div className="session-grid">
+      <section className="session-tasks" aria-labelledby="tasks-heading">
+        {reportReady && <div className="session-summary">
+          <h2>Kết quả phiên</h2>
+          <p>{run.tasks.length} nhánh hoàn thành · {run.report.sources.length} nguồn minh họa</p>
+          <p>{run.isExample ? 'Báo cáo tổng hợp các hướng phân tích từ từng nhánh.' : 'Báo cáo lưu đề cương và tiêu chí tìm bằng chứng cho đề tài của bạn.'}</p>
+        </div>}
+        <div className="section-head"><h2 id="tasks-heading">Câu hỏi nghiên cứu</h2>{planReady && <span>{run.tasks.length} câu hỏi</span>}</div>
+        {!planReady ? <div className="empty-inline"><CircleHelp size={19} aria-hidden="true" /><p>Đang lập kế hoạch. Các câu hỏi con sẽ xuất hiện tại đây.</p></div> : <div className="task-list">
+          {run.tasks.map((task, index) => {
+            const { agent, search } = snapshot.tasks[task.id];
+            const sources = search.status === 'done' ? run.report.sources.filter((source) => task.sourceIds.includes(source.id)) : [];
+            return <details className="task-row" key={task.id}>
+              <summary>
+                <span className="task-index">{index + 1}</span>
+                <span><strong className="task-question">{task.question}</strong><span className="task-meta">Agent {index + 1}{topicsReady && <span className="tag">{taskLabel(run, task)} · Nhãn mô phỏng</span>}</span></span>
+                <StatusLabel status={agent.status} compact /><ChevronDown className="task-chevron" size={17} aria-hidden="true" />
+              </summary>
+              <div className="task-details">
+                <p>{task.role}</p>
+                <div className="task-meta">Tìm kiếm Tavily mô phỏng <StatusLabel status={search.status} compact /></div>
+                {agent.status === 'done' && <p>{task.summary}</p>}
+                {search.status === 'error' && <p>Tìm kiếm mô phỏng gặp lỗi. Dùng nút Chạy lại để thử lại phiên.</p>}
+                {sources.length > 0 && <div className="task-sources">
+                  <strong id={`sources-${task.id}`}>Nguồn minh họa</strong>
+                  <ul className="inline-sources" aria-labelledby={`sources-${task.id}`}>{sources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.publisher}<ArrowUpRight size={14} aria-hidden="true" /></a></li>)}</ul>
+                </div>}
+              </div>
+            </details>;
+          })}
+        </div>}
+      </section>
+      <aside className="progress-panel" aria-label="Tiến độ phiên">
+        <div className="section-head"><h2>Tiến độ mô phỏng</h2><strong>{completedStages}/{stages.length + 1} bước</strong></div>
+        <progress aria-label="Số bước mô phỏng đã hoàn thành" max={stages.length + 1} value={completedStages} />
+        <span className="sr-only" role="status">{reportReady ? 'Báo cáo đã sẵn sàng.' : snapshot.status === 'error' ? 'Phiên mô phỏng gặp lỗi.' : activeTitle}</span>
+        <ol className="stage-list"><li><ScanText size={17} aria-hidden="true" /><div><strong>Nhận câu hỏi</strong><StatusLabel compact status="done" /></div></li>{stages.map((stage, index) => {
+          const Icon = stageIcons[index];
+          const state = snapshot.stages[stage.id];
+          return <li key={stage.id} aria-current={snapshot.activeStage === stage.id ? 'step' : undefined} className={state.status === 'running' ? 'stage-current' : ''}>
+            <Icon size={17} aria-hidden="true" /><div><strong>{stage.title}</strong><small>{stage.detail}</small><StatusLabel compact status={state.status} /></div>
+          </li>;
+        })}</ol>
+      </aside>
+    </div>
+  </div>;
+}
