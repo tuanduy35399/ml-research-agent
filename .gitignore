@@ -2,3 +2,5 @@
 *.env
 *.vscode/
 *__pycache__/
+ML/artifacts/
+**/.ipynb_checkpoints/
