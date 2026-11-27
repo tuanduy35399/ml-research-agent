@@ -4,6 +4,8 @@ import logging
 import time
 from urllib.parse import urlparse
 
+from openai import APITimeoutError
+
 from .demo import run_demo
 from .pipeline import build_research_pipeline
 from .settings import REPORTS_DIR
@@ -127,7 +129,14 @@ async def execute_research(run):
     except Exception as error:
         logger.exception("Phiên nghiên cứu %s thất bại", run["id"])
         stage = run["snapshot"]["activeStage"]
-        run["error"] = f"Lỗi {type(error).__name__} tại bước {stage or 'khởi tạo'}. Kiểm tra cấu hình API và thử lại."
+        if isinstance(error, APITimeoutError):
+            run["error"] = (
+                f"Model phản hồi quá thời gian ở bước {stage or 'khởi tạo'}. "
+                "Hệ thống đã tự thử lại; hãy tăng LLM_TIMEOUT_SECONDS trong .env "
+                "hoặc kiểm tra tốc độ và trạng thái nhà cung cấp model."
+            )
+        else:
+            run["error"] = f"Lỗi {type(error).__name__} tại bước {stage or 'khởi tạo'}. Kiểm tra cấu hình API và thử lại."
         run["snapshot"]["status"] = "error"
         if stage:
             run["snapshot"]["stages"][stage]["status"] = "error"

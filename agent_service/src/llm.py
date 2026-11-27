@@ -12,6 +12,6 @@ def get_llm():
         model=os.environ["MODEL_NAME"],
         base_url=os.getenv("BASE_URL") or None,
         temperature=0.5,
-        timeout=90,
-        max_retries=2,
+        timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "180")),
+        max_retries=int(os.getenv("LLM_MAX_RETRIES", "1")),
     )
