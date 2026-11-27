@@ -1,6 +1,41 @@
+# Local dependencies and virtual environments
+node_modules/
+.venv/
 *.venv/
+venv/
+
+# Generated files and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+.vite/
+*.tsbuildinfo
+/frontend/dist/
+/frontend/build/
+
+# Local test output and diagnostics
+coverage/
+playwright-report/
+test-results/
+*.log
+*.tmp
+*.bak
+
+# Local credentials
+.env
+.env.*
 *.env
-*.vscode/
-*__pycache__/
-ML/artifacts/
-**/.ipynb_checkpoints/
+!.env.example
+!.env.*.example
+
+# Personal editor and OS files
+**/.vscode/*
+!**/.vscode/extensions.json
+!**/.vscode/tasks.json
+.idea/workspace.xml
+.idea/shelf/
+.DS_Store
+Thumbs.db

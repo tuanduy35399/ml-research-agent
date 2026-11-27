@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-27T06:59:19Z",
+  "title": "ML Research Agent — Ocean Blue",
+  "extensions": {
+    "typographyMeta": {
+      "display": {
+        "displayName": "Tiêu đề đọc",
+        "purpose": "Câu hỏi nghiên cứu và tiêu đề báo cáo."
+      },
+      "body": {
+        "displayName": "Inter giao diện",
+        "purpose": "Điều hướng, điều khiển, dữ liệu và nội dung."
+      }
+    },
+    "motion": [
+      {
+        "name": "control-transition",
+        "value": "120ms ease",
+        "purpose": "Phản hồi hover ngắn. Hỗ trợ prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "workflow-stacked",
+        "value": "1000px"
+      },
+      {
+        "name": "stack-panels",
+        "value": "880px"
+      },
+      {
+        "name": "navigation-drawer",
+        "value": "800px"
+      },
+      {
+        "name": "report-contents-rail",
+        "value": "1370px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Bắt đầu nghiên cứu",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Hành động chính trong phiên nghiên cứu.",
+      "html": "<button class=\"ds-primary\">Bắt đầu nghiên cứu</button>",
+      "css": ".ds-primary { color: var(--surface, #fff); background: var(--primary-strong, #087ab5); border: 1px solid var(--primary-hover, #066a9e); border-radius: 8px; min-height: 42px; padding: 8px 13px; font: 650 13px Inter, sans-serif; } .ds-primary:hover { background: var(--primary-hover, #066a9e); } .ds-primary:focus-visible { outline: 2px solid var(--focus, #066a9e); outline-offset: 3px; }"
+    },
+    {
+      "name": "Hành động phụ",
+      "kind": "button",
+      "description": "Mở công cụ liền kề hoặc sao chép báo cáo.",
+      "html": "<button class=\"ds-secondary\">Xem workflow</button>",
+      "css": ".ds-secondary { color: var(--text-primary, #1e293b); background: var(--surface, #fff); border: 1px solid var(--border, #dfe7ed); border-radius: 8px; min-height: 42px; padding: 8px 13px; font: 650 13px Inter, sans-serif; } .ds-secondary:hover { background: var(--surface-soft, #f0f6fa); } .ds-secondary:focus-visible { outline: 2px solid var(--focus, #066a9e); outline-offset: 3px; }"
+    },
+    {
+      "name": "Ô câu hỏi",
+      "kind": "input",
+      "refersTo": "composer",
+      "description": "Điểm bắt đầu của phiên nghiên cứu.",
+      "html": "<textarea class=\"ds-composer\" aria-label=\"Câu hỏi nghiên cứu\" placeholder=\"Nhập câu hỏi nghiên cứu…\"></textarea>",
+      "css": ".ds-composer { box-sizing: border-box; color: var(--text-primary, #1e293b); background: var(--surface, #fff); border: 1px solid var(--border-control, #7890a5); border-radius: 16px; min-height: 120px; width: min(100%, 40rem); padding: 19px 20px 11px; font: 16px Inter, sans-serif; } .ds-composer:focus-visible { outline: 2px solid var(--focus, #066a9e); }"
+    },
+    {
+      "name": "Điều hướng hiện tại",
+      "kind": "nav",
+      "refersTo": "active-navigation",
+      "description": "Liên kết hiện tại trong sidebar.",
+      "html": "<a class=\"ds-nav\" href=\"#/research\" aria-current=\"page\">Research</a>",
+      "css": ".ds-nav { display: inline-flex; align-items: center; min-height: 42px; padding: 0 10px; border-radius: 8px; color: var(--primary-hover, #066a9e); background: var(--primary-subtle, #ddf2fc); text-decoration: none; font: 700 13px Inter, sans-serif; } .ds-nav:focus-visible { outline: 2px solid var(--focus, #066a9e); outline-offset: 3px; }"
+    },
+    {
+      "name": "Nhãn chủ đề",
+      "kind": "chip",
+      "description": "Chủ đề đi cùng nguồn gốc dữ liệu.",
+      "html": "<span class=\"ds-topic\">Giáo dục · Nhãn mô phỏng</span>",
+      "css": ".ds-topic { color: var(--primary-hover, #066a9e); background: var(--primary-subtle, #ddf2fc); border-radius: 5px; padding: 4px 7px; font: 600 12px Inter, sans-serif; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Đặt câu hỏi, theo dõi các nhánh và đọc báo cáo trong cùng một phiên.",
+    "keyCharacteristics": [
+      "Ô nhập là trọng tâm",
+      "Sơ đồ và chi tiết node đi cùng nhau",
+      "Giữ rõ nguồn gốc dữ liệu"
+    ],
+    "dos": [
+      "Ghi rõ nguồn minh họa",
+      "Giữ focus khi đổi trạng thái"
+    ],
+    "donts": [
+      "Tránh dùng riêng màu để biểu thị trạng thái",
+      "Tránh hiển thị chỉ số khi chưa có thực nghiệm"
+    ]
+  }
+}

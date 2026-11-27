@@ -1,0 +1,4 @@
+# Local scripts, screenshots, caches and review evidence
+*.local
+*.local.*
+!.env.*.example
