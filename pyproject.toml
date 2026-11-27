@@ -18,13 +18,13 @@ dependencies = [
     "numpy>=2.0",
     "joblib>=1.4",
     "requests>=2.32",
+    "httpx>=0.28",
 ]
 
 [dependency-groups]
 dev = [
     "langgraph-cli[inmem]>=0.4.43",
     "pytest>=8.3",
-    "httpx>=0.28",
 ]
 
 [tool.pytest.ini_options]

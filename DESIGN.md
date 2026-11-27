@@ -96,7 +96,8 @@ Bo 8 px cho control, 14 px cho panel đồ thị, 16 px cho composer. Dùng chun
 
 - Composer có một hành động chính, gợi ý điền sẵn và thông báo lỗi cạnh ô nhập.
 - Phiên nghiên cứu hiển thị các giai đoạn, trạng thái Agent, kết quả và nguồn đã truy xuất nếu có.
-- Workflow xếp luồng từ trên xuống và sinh hàng Agent theo số câu hỏi con. Tavily nằm dưới Agent đã gọi công cụ. Timeline mở chi tiết theo nhóm và là chế độ mặc định trên điện thoại. Panel của sơ đồ có bộ chọn bước dùng được bằng bàn phím.
+- Workflow xếp các bước thành ba tầng trên desktop và sinh hàng Agent theo số câu hỏi con. Tavily nằm trong nhánh Agent. Timeline mở chi tiết theo nhóm và là chế độ mặc định cho phiên trên điện thoại. Panel chi tiết mở khi chọn bước và có thể thu gọn.
+- Lịch sử có menu ba chấm, tìm theo tên hoặc câu hỏi và chọn nhiều phiên để xóa. Hộp thoại xác nhận dành cho thao tác dừng và xóa.
 - Pipeline ML dùng nút chọn giai đoạn và giải thích đầu vào, đầu ra. Phép đánh giá thiếu dữ liệu có hướng dẫn về dữ liệu cần thiết.
 - Báo cáo có mục lục, trích dẫn lấy nét tới nguồn, tải Markdown và sao chép.
 

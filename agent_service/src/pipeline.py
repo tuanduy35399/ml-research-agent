@@ -9,11 +9,12 @@ from langchain_core.runnables import RunnableLambda
 from .llm import get_llm
 from .ml_service import get_classifier
 from .phases import (
-    prepare_plan, run_agent_sync, run_agent_async, merge_results, extract_final_report,
+    prepare_plan, run_agent_async, merge_results, extract_final_report,
 )
 from .promtps import LEADER_PROMPT
 from .schema import ResearchPlan
-from .tools import create_report
+from .settings import SEARCH_LIMITS
+from .tools import SearchBudget, create_report, tavily_client
 from ML.topic_classifier import embed_questions
 
 
@@ -23,13 +24,14 @@ normalize_input = RunnableLambda(
 )
 
 
-def build_research_pipeline(on_progress):
+def build_research_pipeline(on_progress, *, write_draft=True, stop=None):
     llm = get_llm()
     plan_chain = LEADER_PROMPT | llm.with_structured_output(ResearchPlan)
 
     async def plan_questions(user_input):
         on_progress("plan", "running", {"model": llm.model_name} if getattr(llm, "model_name", None) else None)
-        return await plan_chain.ainvoke(user_input)
+        plan = await plan_chain.ainvoke(user_input)
+        return plan.model_copy(update={"original_question": user_input["user_question"]})
 
     def prepare_tasks(planner):
         tasks = prepare_plan(planner)
@@ -45,6 +47,7 @@ def build_research_pipeline(on_progress):
             embed_questions, questions,
             config=classifier.embedding_config,
             request_interval=0, request_timeout=60, max_retries=2,
+            stop=stop,
         )
         on_progress("embedding", "done", {
             "model": classifier.embedding_config["model"],
@@ -59,19 +62,36 @@ def build_research_pipeline(on_progress):
         on_progress("classify", "done", tasks)
         return tasks
 
-    def start_research(tasks):
+    async def research_tasks(tasks):
         on_progress("agents", "running")
-        return tasks
+        slots = asyncio.Semaphore(SEARCH_LIMITS.parallel_agents)
+        async with tavily_client() as client:
+            budget = SearchBudget(client, stop=stop)
+            failed = False
 
-    async def research_one_task(task):
-        on_progress("task", "running", task)
-        try:
-            result = await run_agent_async(task, on_progress)
-        except Exception as error:
-            on_progress("task", "error", {**task, "error": type(error).__name__})
-            raise
-        on_progress("task", "done", result)
-        return result
+            async def research_one_task(task):
+                nonlocal failed
+                async with slots:
+                    if failed:
+                        return
+                    budget.check_stop()
+                    on_progress("task", "running", task)
+                    try:
+                        result = await run_agent_async(task, on_progress, search=budget.agent())
+                    except Exception as error:
+                        failed = True
+                        on_progress("task", "error", {**task, "error": type(error).__name__})
+                        raise
+                    on_progress("task", "done", result)
+                    return result
+
+            workers = [asyncio.create_task(research_one_task(task)) for task in tasks]
+            try:
+                return await asyncio.gather(*workers)
+            finally:
+                for worker in workers:
+                    worker.cancel()
+                await asyncio.gather(*workers, return_exceptions=True)
 
     def prepare_report(results):
         on_progress("agents", "done")
@@ -81,32 +101,30 @@ def build_research_pipeline(on_progress):
         on_progress("report", "running", {"model": llm.model_name} if getattr(llm, "model_name", None) else None)
         return merged
 
+    draft_instruction = "Gọi thêm create_report để lưu bản nháp ra đĩa.\n" if write_draft else ""
     nguoi_phan_xu = create_deep_agent(
         model=llm,
         backend=StateBackend(),
-        tools=[create_report],
+        tools=[create_report] if write_draft else [],
         system_prompt=(
             "Bạn là Trưởng nhóm Nghiên cứu (Research Lead). "
             "Các chuyên gia đã lưu dữ liệu trong /researches/*.md.\n"
-            "1. Dùng ls và read_file để đọc các file /researches/*.md.\n"
+            "1. Bắt đầu từ tóm tắt và URL nguồn của từng chuyên gia. Dùng read_file với ghi chú được nêu trong tóm tắt "
+            "khi cần kiểm tra luận điểm quan trọng, giải quyết mâu thuẫn hoặc bổ sung phần còn thiếu.\n"
             "2. Đối chiếu, loại trùng và trả lời đúng câu hỏi gốc bằng tiếng Việt.\n"
             "3. Tổng hợp thành Markdown với tiêu đề, tóm tắt, các phần nghiên cứu, "
             "giới hạn và nguồn tham khảo. Chỉ dẫn URL có trong dữ liệu đã truy xuất.\n"
-            "4. Gọi create_report để lưu báo cáo; đồng thời write_file nội dung đầy đủ "
-            "vào /final_report.md để ứng dụng đọc lại chính báo cáo đó.\n"
+            "4. Ghi nội dung đầy đủ vào /final_report.md bằng write_file.\n"
+            f"{draft_instruction}"
             "5. Nêu rõ thiếu bằng chứng, không bịa số liệu hoặc nguồn."
         ),
     )
-    sub_agent_runner = RunnableLambda(func=run_agent_sync, afunc=research_one_task)
-
-    # Giữ cách lắp pipeline và giới hạn hai Agent song song của dự án ban đầu.
     deep_research_pipeline = (
         normalize_input
         | RunnableLambda(plan_questions)
         | RunnableLambda(prepare_tasks)
         | RunnableLambda(classify_tasks)
-        | RunnableLambda(start_research)
-        | sub_agent_runner.map().with_config({"max_concurrency": 2})
+        | RunnableLambda(research_tasks)
         | RunnableLambda(prepare_report)
         | nguoi_phan_xu
         | RunnableLambda(extract_final_report)

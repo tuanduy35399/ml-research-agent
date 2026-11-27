@@ -1,8 +1,10 @@
 """Kiểm tra API, model Colab và luồng agent; không gọi dịch vụ có phí."""
 
+import asyncio
 import json
 import re
-from types import SimpleNamespace
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from uuid import uuid4
 
 import httpx
@@ -143,6 +145,108 @@ def test_idempotent_post_reuses_only_matching_request(client):
     assert client.post("/api/research", json={**body, "query": "Đây là câu hỏi hoàn toàn khác"}).status_code == 409
 
 
+def test_running_session_can_be_stopped_and_keeps_finished_work(client, monkeypatch):
+    started = Event()
+    finish = Event()
+    late_events = []
+
+    async def wait_for_stop(query, emit):
+        first = {"agent_id": "a", "sub_query": "Đã xong", "english_query": "Finished", "role": "Agent"}
+        pending = {**first, "agent_id": "b"}
+        waiting = {**first, "agent_id": "c"}
+        emit("plan", "running")
+        emit("plan", "done", [first, pending, waiting])
+        emit("agents", "running")
+        emit("task", "running", first)
+        emit("task", "done", {**first, "summary": "Giữ kết quả này"})
+        emit("task", "running", pending)
+        emit("search", "running", {**pending, "call_id": 1})
+        started.set()
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            late_events.append(lambda: emit("task", "running", waiting))
+            await asyncio.to_thread(finish.wait, 5)
+            return "# Báo cáo đến muộn"
+
+    monkeypatch.setattr(research_service, "run_demo", wait_for_stop)
+    run_id = str(uuid4())
+    query = "Câu hỏi thử dừng giữa các nhánh"
+    with ThreadPoolExecutor() as executor:
+        posting = executor.submit(client.post, "/api/research", json={"query": query, "requestId": run_id})
+        assert started.wait(5)
+        assert client.post("/api/research/delete", json={"ids": [run_id]}).status_code == 409
+        assert client.patch(f"/api/research/{run_id}", json={"title": "Tên mới lúc đang chạy"}).status_code == 200
+        try:
+            stop_path = f"/api/research/{run_id}/cancel"
+            stop = client.post(stop_path)
+            assert stop.status_code == 200
+            assert stop.json()["snapshot"]["status"] == "cancelling"
+            assert client.post(stop_path).json() == stop.json()
+            assert client.delete(f"/api/research/{run_id}").status_code == 409
+        finally:
+            finish.set()
+        assert posting.result(5).status_code == 202
+
+    path = f"/api/research/{run_id}"
+    stopped = client.get(path).json()
+    assert client.post(path + "/cancel").json() == stopped
+    snapshot = stopped["snapshot"]
+    assert snapshot["status"] == "cancelled"
+    assert snapshot["endedAt"] >= snapshot["cancelRequestedAt"]
+    assert snapshot["progress"] < 100
+    assert snapshot["tasks"]["a"]["agent"]["status"] == "done"
+    assert snapshot["tasks"]["b"]["agent"]["status"] == "cancelled"
+    assert snapshot["tasks"]["b"]["search"]["calls"][0]["status"] == "cancelled"
+    assert snapshot["tasks"]["c"]["agent"]["status"] == "skipped"
+    assert stopped["title"] == stopped["report"]["title"] == "Tên mới lúc đang chạy"
+    assert stopped["query"] == query
+    assert stopped["tasks"][0]["summary"] == "Giữ kết quả này"
+    assert stopped["markdown"] == "" and client.get(path + "/report").status_code == 409
+    assert client.post("/api/research/delete", json={"ids": [run_id]}).status_code == 200
+    with pytest.raises(asyncio.CancelledError):
+        late_events[0]()
+    assert client.get(path).status_code == 404
+    assert client.post("/api/research", json={"query": query, "requestId": run_id}).status_code == 409
+
+
+def test_session_management_preserves_unselected_runs_and_tracked_files(client, tmp_path):
+    query = "Câu hỏi để kiểm tra quản lý lịch sử nghiên cứu"
+    ids = [client.post("/api/research", json={"query": query}).json()["id"] for _ in range(3)]
+    isolated_reports = tmp_path / "reports"
+    unrelated = isolated_reports / "reference-guide.md"
+    unrelated.write_text("Tài liệu dùng chung", encoding="utf-8")
+    path = f"/api/research/{ids[0]}"
+    initial = client.get(path).json()
+    assert client.post(path + "/cancel").json() == initial
+    renamed = client.patch(path, json={"title": "  Thử pin  "}).json()
+    assert renamed["title"] == renamed["report"]["title"] == "Thử pin"
+    assert renamed["query"] == query and renamed["markdown"] == initial["markdown"]
+    assert client.patch(path, json={"title": "  "}).status_code == 422
+    assert client.delete(f"/api/research/{uuid4()}").status_code == 404
+    assert client.post("/api/research/delete", json={"ids": [ids[0], str(uuid4())]}).status_code == 404
+    assert client.get(path).status_code == 200
+    assert client.delete(path).json() == {"deletedIds": [ids[0]]}
+    assert client.get(path).status_code == client.get(path + "/report").status_code == 404
+    assert not (isolated_reports / f"{ids[0]}.md").exists()
+    assert (isolated_reports / f"{ids[1]}.md").is_file()
+    assert set(run["id"] for run in client.get("/api/reports").json()) == set(ids[1:])
+    assert client.post("/api/research/delete", json={"ids": ids[1:]}).json() == {"deletedIds": ids[1:]}
+    assert client.get("/api/research").json() == client.get("/api/reports").json() == []
+    assert unrelated.read_text(encoding="utf-8") == "Tài liệu dùng chung"
+    assert client.delete("/api/research/..%2F..%2FREADME.md").status_code in (404, 405, 422)
+
+
+def test_server_restart_finalizes_interrupted_cancellation():
+    run = store.create_run("Đã yêu cầu dừng trước khi server tắt", "demo")
+    run["snapshot"].update({"status": "cancelling", "cancelRequestedAt": run["startedAt"]})
+    store.save_run(run)
+    with TestClient(api.app) as client:
+        restored = client.get(f"/api/research/{run['id']}").json()["snapshot"]
+        assert restored["status"] == "cancelled"
+        assert restored["endedAt"] >= run["startedAt"]
+
+
 def test_report_tool_keeps_runs_outside_tracked_reports(monkeypatch, tmp_path):
     monkeypatch.setattr(tools, "REPORTS_DIR", tmp_path)
     for content in ["First result", "Second result"]:
@@ -180,6 +284,7 @@ class LocalTestModel(BaseChatModel):
         searched = any(isinstance(message, ToolMessage) and message.name == "search_for_task" for message in messages)
         written = any(isinstance(message, ToolMessage) and message.name == "write_file" for message in messages)
         if is_lead and not written:
+            assert "Nghiên cứu về pin và lợi ích của tái chế pin" in messages[-1].content
             answer = AIMessage(content="", tool_calls=[{
                 "name": "write_file", "args": {
                     "file_path": "/final_report.md",
@@ -208,13 +313,18 @@ class LocalTestModel(BaseChatModel):
 def test_live_pipeline_with_mocked_providers(client, monkeypatch):
     monkeypatch.setattr(api, "missing_api_keys", lambda: [])
     monkeypatch.setenv("JINA_API_KEY", "test-key")
-    monkeypatch.setattr(phases, "print", lambda text: text.encode("cp1252"), raising=False)
     model = LocalTestModel()
     monkeypatch.setattr(pipeline, "get_llm", lambda: model)
     monkeypatch.setattr(phases, "get_llm", lambda: model)
-    monkeypatch.setattr(phases, "research_web", SimpleNamespace(invoke=lambda args: {
-        "results": [{"url": "https://example.org/source", "title": "Battery research", "content": "Evidence"}],
-    }))
+    tavily_payloads = []
+
+    def tavily_response(request):
+        tavily_payloads.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "results": [{"url": "https://example.org/source", "title": "Battery research", "content": "Evidence"}],
+        })
+
+    monkeypatch.setattr(pipeline, "tavily_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(tavily_response)))
     with np.load(RESULTS_DIR / "embeddings.npz", allow_pickle=False) as saved:
         vector = saved["X_test"][0].tolist()
     payloads = []
@@ -235,6 +345,7 @@ def test_live_pipeline_with_mocked_providers(client, monkeypatch):
     assert run["snapshot"]["status"] == "done", run["error"]
     assert run["mode"] == "live" and len(run["tasks"]) == 2
     assert len(payloads) == 1 and payloads[0]["task"] == "classification"
+    assert len(tavily_payloads) == 1
     assert payloads[0]["input"] == ["Why do batteries degrade?", "What are the economic benefits of battery recycling?"]
     assert run["report"]["sources"][0]["url"] == "https://example.org/source"
     assert all(task["sourceIds"] == ["source-1"] for task in run["tasks"])

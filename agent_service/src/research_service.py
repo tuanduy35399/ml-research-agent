@@ -1,18 +1,33 @@
 """Điều phối một phiên và chuyển tiến độ pipeline thành dữ liệu frontend cần."""
 
+import asyncio
 import logging
 import re
 import time
+from dataclasses import dataclass
+from threading import Event
 from urllib.parse import urlparse
 
 from openai import APITimeoutError
 
+from . import store
 from .demo import run_demo
 from .pipeline import build_research_pipeline
 from .settings import REPORTS_DIR
-from .store import STAGES, save_run, summary_text
+from .store import STAGES, save_run, summary_text, write_lock
+from .tools import references_source
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ActiveRun:
+    run: dict
+    task: asyncio.Task
+    stop: Event
+
+
+active_runs: dict[str, ActiveRun] = {}
 
 
 def make_report(title, markdown, sources):
@@ -29,7 +44,7 @@ def make_report(title, markdown, sources):
         sections.append({
             "id": f"section-{len(sections) + 1}", "title": heading,
             "paragraphs": [text],
-            "sourceIds": [source["id"] for source in sources if source["url"] in text],
+            "sourceIds": [source["id"] for source in sources if references_source(text, source["url"])],
         })
 
     for line in markdown.splitlines():
@@ -57,7 +72,7 @@ def make_report(title, markdown, sources):
     return {"title": title, "sections": sections, "sources": sources}
 
 
-def add_sources(run, task, sources):
+def add_sources(run, task, sources, field="sourceIds"):
     urls = {source["url"]: source for source in run["report"]["sources"]}
     count = 0
     for source in sources:
@@ -79,15 +94,16 @@ def add_sources(run, task, sources):
             }
             run["report"]["sources"].append(urls[url])
         source_id = urls[url]["id"]
-        if source_id not in task["sourceIds"]:
-            task["sourceIds"].append(source_id)
+        ids = task.setdefault(field, [])
+        if source_id not in ids:
+            ids.append(source_id)
         count += 1
     return count
 
 
 def record_step(step, status, metadata=None):
     current = step["status"]
-    if current in ("done", "error", "skipped") or current == status:
+    if current in ("done", "error", "skipped", "cancelled") or current == status:
         return False
     now = time.time_ns() // 1_000_000
     step["status"] = status
@@ -102,8 +118,8 @@ def record_step(step, status, metadata=None):
     return True
 
 
-def progress_callback(run):
-    def on_progress(stage, status, data=None):
+def progress_callback(run, stop=None):
+    def record(stage, status, data):
         snapshot = run["snapshot"]
         if snapshot["status"] != "running":
             return
@@ -120,8 +136,20 @@ def progress_callback(run):
                 if status == "running" and call is None and state["agent"]["status"] == "running":
                     call = {"id": call_id, "status": "waiting", "elapsed": None}
                     calls.append(call)
-                if call is None or not record_step(call, status):
+                if call is None:
                     return
+                if status == "attempt":
+                    if call["status"] != "running" or data["providerCalls"] <= call.get("providerCalls", 0):
+                        return
+                    call["providerCalls"] = data["providerCalls"]
+                elif not record_step(call, status):
+                    return
+                for key in ("providerCalls", "rawResultCount", "uniqueResultCount", "newSessionResultCount"):
+                    if key in data:
+                        call[key] = data[key]
+                if "retrievedSources" in data:
+                    task.setdefault("retrievedSourceIds", [])
+                    add_sources(run, task, data["retrievedSources"], "retrievedSourceIds")
                 if status == "done":
                     call["resultCount"] = add_sources(run, task, data.get("sources", []))
                 elif status == "error":
@@ -137,6 +165,16 @@ def progress_callback(run):
                 if status == "done":
                     task["summary"] = summary_text(data["summary"])
                     add_sources(run, task, data.get("sources", []))
+                    if "selectedSources" in data:
+                        task["selectedSourceIds"] = []
+                        add_sources(run, task, data["selectedSources"], "selectedSourceIds")
+                    if "searchEndReason" in data:
+                        state["agent"]["searchEndReason"] = data["searchEndReason"]
+                        if data["searchEndReason"] == "timeout" and search["status"] == "running":
+                            record_step(search, "error", {"error": "Hết thời gian của nhánh."})
+                            for call in calls:
+                                if call["status"] == "running":
+                                    record_step(call, "error", {"error": "Hết thời gian của nhánh."})
                     if not calls:
                         search["status"] = "skipped"
                 elif status == "error":
@@ -164,15 +202,79 @@ def progress_callback(run):
 
         completed = sum(state["status"] in ("done", "skipped") for state in snapshot["stages"].values())
         snapshot["progress"] = int(completed / len(STAGES) * 100)
-        snapshot["revision"] += 1
+        snapshot["revision"] = snapshot.get("revision", 0) + 1
         save_run(run)
 
+    def on_progress(stage, status, data=None):
+        with write_lock:
+            if stop is not None and stop.is_set():
+                raise asyncio.CancelledError
+            record(stage, status, data)
+
     return on_progress
+
+
+def rename_run(run, title):
+    revision = run["snapshot"].get("revision", 0) + 1
+    run["title"] = run["report"]["title"] = title
+    run["snapshot"]["revision"] = revision
+    save_run(run)
+    if execution := active_runs.get(run["id"]):
+        current = execution.run
+        current["title"] = current["report"]["title"] = title
+        current["snapshot"]["revision"] = revision
+    return run
+
+
+def finish_cancellation(run):
+    snapshot = run["snapshot"]
+
+    def stop_step(step):
+        if step["status"] == "running":
+            record_step(step, "cancelled")
+        elif step["status"] == "waiting":
+            record_step(step, "skipped")
+
+    for step in snapshot["stages"].values():
+        stop_step(step)
+    if snapshot.get("aggregation"):
+        stop_step(snapshot["aggregation"])
+    for state in snapshot["tasks"].values():
+        if state["agent"]["status"] == "running":
+            state["agent"]["searchEndReason"] = "cancelled"
+        stop_step(state["agent"])
+        stop_step(state["search"])
+        for call in state["search"].get("calls", []):
+            stop_step(call)
+    snapshot.update({
+        "status": "cancelled", "activeStage": None,
+        "endedAt": time.time_ns() // 1_000_000,
+        "revision": snapshot.get("revision", 0) + 1,
+    })
+    save_run(run)
+
+
+def request_cancellation(run):
+    snapshot = run["snapshot"]
+    if snapshot["status"] != "running":
+        return run
+    snapshot.update({
+        "status": "cancelling", "cancelRequestedAt": time.time_ns() // 1_000_000,
+        "revision": snapshot.get("revision", 0) + 1,
+    })
+    save_run(run)
+    if execution := active_runs.get(run["id"]):
+        execution.stop.set()
+        execution.task.cancel()
+    else:
+        finish_cancellation(run)
+    return run
 
 
 def fail_run(run, message):
     snapshot = run["snapshot"]
     snapshot["status"] = "error"
+    snapshot["endedAt"] = time.time_ns() // 1_000_000
     run["error"] = message
     stage = snapshot["activeStage"]
     step = snapshot.get("aggregation") if stage == "aggregation" else snapshot["stages"].get(stage)
@@ -191,35 +293,63 @@ def fail_run(run, message):
 
 
 async def execute_research(run):
-    on_progress = progress_callback(run)
+    run_id = run["id"]
+    stop = Event()
+    with write_lock:
+        run = store.get_run(run_id)
+        if run is None or run["snapshot"]["status"] != "running":
+            return
+        active_runs[run_id] = ActiveRun(run, asyncio.current_task(), stop)
+    on_progress = progress_callback(run, stop)
+    markdown = None
+    failure = None
     # Một nơi bắt lỗi ở biên tác vụ nền: endpoint vẫn trả được trạng thái lỗi cho UI.
     try:
         if run["mode"] == "demo":
             markdown = await run_demo(run["query"], on_progress)
         else:
-            pipeline = build_research_pipeline(on_progress)
+            pipeline = build_research_pipeline(on_progress, write_draft=False, stop=stop)
             markdown = await pipeline.ainvoke(run["query"], config={"recursion_limit": 60})
         if not isinstance(markdown, str) or not markdown.strip():
             raise ValueError("Pipeline không trả nội dung báo cáo.")
-        run["markdown"] = markdown
-        run["report"] = make_report(run["title"], markdown, run["report"]["sources"])
-        REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-        (REPORTS_DIR / f"{run['id']}.md").write_text(markdown, encoding="utf-8", newline="")
-        record_step(run["snapshot"]["stages"]["report"], "done")
-        run["snapshot"]["status"] = "done"
-        run["snapshot"]["activeStage"] = None
-        run["snapshot"]["progress"] = 100
-        run["snapshot"]["revision"] += 1
+    except asyncio.CancelledError:
+        if not stop.is_set():
+            raise
     except Exception as error:
         stage = run["snapshot"]["activeStage"]
         logger.warning("Phiên %s thất bại tại %s: %s", run["id"], stage, type(error).__name__)
         step = stage or "khởi tạo"
         if isinstance(error, APITimeoutError):
-            message = (
+            failure = (
                 f"Model phản hồi quá thời gian ở bước {step}. "
                 "Hãy kiểm tra nhà cung cấp hoặc điều chỉnh LLM_TIMEOUT_SECONDS trong .env rồi thử lại."
             )
         else:
-            message = f"Lỗi {type(error).__name__} tại bước {step}. Kiểm tra cấu hình API và thử lại."
-        fail_run(run, message)
-    save_run(run)
+            failure = f"Lỗi {type(error).__name__} tại bước {step}. Kiểm tra cấu hình API và thử lại."
+    finally:
+        with write_lock:
+            active_runs.pop(run_id, None)
+            stopped = stop.is_set()
+            stop.set()  # Late worker callbacks cannot write after terminal status.
+            if stopped:
+                finish_cancellation(store.get_run(run_id))
+            elif failure:
+                fail_run(run, failure)
+                save_run(run)
+            elif markdown:
+                try:
+                    report = make_report(run["title"], markdown, run["report"]["sources"])
+                    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+                    (REPORTS_DIR / f"{run_id}.md").write_text(markdown, encoding="utf-8", newline="")
+                except OSError:
+                    fail_run(run, "Không thể lưu báo cáo. Kiểm tra thư mục dữ liệu rồi chạy lại.")
+                else:
+                    run["markdown"] = markdown
+                    run["report"] = report
+                    snapshot = run["snapshot"]
+                    record_step(snapshot["stages"]["report"], "done")
+                    snapshot.update({
+                        "status": "done", "activeStage": None, "progress": 100,
+                        "endedAt": time.time_ns() // 1_000_000, "revision": snapshot["revision"] + 1,
+                    })
+                save_run(run)

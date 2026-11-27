@@ -3,19 +3,18 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from threading import Lock
 from typing import Literal
 from uuid import UUID
 
 import requests
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from . import ml_service, store
-from .research_service import execute_research, fail_run
+from .research_service import execute_research, fail_run, finish_cancellation, rename_run, request_cancellation
 from .settings import DEFAULT_MODE, PROJECT_DIR, REPORTS_DIR, RESULTS_DIR, missing_api_keys
 
 
@@ -42,11 +41,27 @@ class PredictionRequest(BaseModel):
         return [question.strip() for question in questions]
 
 
+class RenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def normalize_title(cls, value):
+        return " ".join(value.split()) if isinstance(value, str) else value
+
+
+class DeleteRequest(BaseModel):
+    ids: list[UUID] = Field(min_length=1)
+
+
 @asynccontextmanager
 async def lifespan(app):
     # Tác vụ nền không tự chạy tiếp sau khi server tắt. Ghi rõ để UI cho chạy lại.
     for run in store.list_runs():
-        if run["snapshot"]["status"] == "running":
+        status = run["snapshot"]["status"]
+        if status == "cancelling":
+            finish_cancellation(run)
+        elif status == "running":
             fail_run(run, "Server đã khởi động lại khi phiên đang chạy. Hãy tạo lại phiên với cùng câu hỏi.")
             store.save_run(run)
     yield
@@ -56,7 +71,7 @@ app = FastAPI(title="ML Research Agent API", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type"],
 )
 
 
@@ -95,16 +110,15 @@ def list_research():
     return store.list_runs()
 
 
-start_lock = Lock()
-
-
 @app.post("/api/research", status_code=202)
 def start_research(body: ResearchRequest, background_tasks: BackgroundTasks):
-    with start_lock:
+    with store.write_lock:
         if body.requestId and (existing := store.get_run(str(body.requestId))):
             if (existing["query"], existing["mode"]) != (body.query, body.mode):
                 raise HTTPException(409, "Mã yêu cầu đã được dùng cho câu hỏi khác.")
             return existing
+        if body.requestId and store.was_deleted(body.requestId):
+            raise HTTPException(409, "Phiên của yêu cầu này đã bị xóa.")
         if body.mode == "live":
             missing = missing_api_keys()
             if missing:
@@ -120,12 +134,49 @@ def research_detail(run_id: UUID):
     return require_run(run_id)
 
 
+@app.post("/api/research/{run_id}/cancel")
+async def cancel_research(run_id: UUID):
+    with store.write_lock:
+        return request_cancellation(require_run(run_id))
+
+
+@app.patch("/api/research/{run_id}")
+def rename_research(run_id: UUID, body: RenameRequest):
+    with store.write_lock:
+        return rename_run(require_run(run_id), body.title)
+
+
+def delete_sessions(ids):
+    ids = list(dict.fromkeys(ids))
+    with store.write_lock:
+        runs = [require_run(run_id) for run_id in ids]
+        if any(run["snapshot"]["status"] not in ("done", "error", "cancelled") for run in runs):
+            raise HTTPException(409, "Hãy dừng phiên đang thực thi và chờ phiên kết thúc trước khi xóa.")
+        for run_id in ids:
+            store.delete_run(run_id, REPORTS_DIR)
+    return {"deletedIds": ids}
+
+
+@app.delete("/api/research/{run_id}")
+def delete_research(run_id: UUID):
+    return delete_sessions([run_id])
+
+
+@app.post("/api/research/delete")
+def delete_research_batch(body: DeleteRequest):
+    return delete_sessions(body.ids)
+
+
 @app.get("/api/research/{run_id}/report")
 def download_report(run_id: UUID):
-    run = require_run(run_id)
-    if run["snapshot"]["status"] != "done":
-        raise HTTPException(409, "Báo cáo chưa hoàn thành.")
-    return FileResponse(REPORTS_DIR / f"{run_id}.md", media_type="text/markdown", filename=f"bao-cao-{run_id}.md")
+    with store.write_lock:
+        run = require_run(run_id)
+        if run["snapshot"]["status"] != "done":
+            raise HTTPException(409, "Báo cáo chưa hoàn thành.")
+        markdown = run.get("markdown") or (REPORTS_DIR / f"{run_id}.md").read_text(encoding="utf-8")
+    return Response(markdown, media_type="text/markdown", headers={
+        "Content-Disposition": f'attachment; filename="bao-cao-{run_id}.md"'
+    })
 
 
 @app.get("/api/reports")

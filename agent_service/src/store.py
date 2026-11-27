@@ -2,18 +2,22 @@
 
 import json
 import time
-from threading import Lock
-from uuid import uuid4
+from threading import RLock
+from uuid import UUID, uuid4
 
 from .settings import RUNS_DIR
 
 STAGES = ["plan", "embedding", "classify", "agents", "report"]
-write_lock = Lock()
+write_lock = RLock()
+
+
+def run_path(run_id):
+    return RUNS_DIR / f"{UUID(str(run_id))}.json"
 
 
 def save_run(run):
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    path = RUNS_DIR / f"{run['id']}.json"
+    path = run_path(run["id"])
     # Ghi file tạm rồi đổi tên, tránh endpoint đọc trúng JSON đang ghi dở.
     with write_lock:
         temporary = path.with_suffix(".tmp")
@@ -39,24 +43,44 @@ def read_run(path):
 
 def list_runs():
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    runs = []
-    for path in RUNS_DIR.glob("*.json"):
-        runs.append(read_run(path))
+    with write_lock:
+        runs = [read_run(path) for path in RUNS_DIR.glob("*.json")]
     return sorted(runs, key=lambda run: run["startedAt"], reverse=True)
 
 
 def get_run(run_id):
-    path = RUNS_DIR / f"{run_id}.json"
-    if not path.exists():
-        return None
-    return read_run(path)
+    with write_lock:
+        try:
+            return read_run(run_path(run_id))
+        except FileNotFoundError:
+            return None
+
+
+def was_deleted(run_id):
+    return run_path(run_id).with_suffix(".deleted").exists()
+
+
+def delete_run(run_id, reports_dir):
+    path = run_path(run_id)
+    # Empty receipt preserves request-id idempotency after the data is removed.
+    try:
+        path.with_suffix(".deleted").touch(exist_ok=False)
+    except FileExistsError:
+        pass
+    (reports_dir / f"{path.stem}.md").unlink(missing_ok=True)
+    path.unlink()
 
 
 def create_run(query, mode, run_id=None):
+    title = " ".join(query.split())
+    if len(title) > 76:
+        prefix = title[:75]
+        space = prefix.rfind(" ")
+        title = (prefix[:space] if space > 52 else prefix) + "…"
     run = {
-        "id": str(run_id or uuid4()), "query": query, "title": query,
+        "id": str(run_id or uuid4()), "query": query, "title": title,
         "startedAt": int(time.time() * 1000), "mode": mode,
-        "tasks": [], "report": {"title": query, "sections": [], "sources": []},
+        "tasks": [], "report": {"title": title, "sections": [], "sources": []},
         "markdown": "", "error": None,
         "snapshot": {
             "status": "running", "activeStage": "plan", "progress": 0, "revision": 0,

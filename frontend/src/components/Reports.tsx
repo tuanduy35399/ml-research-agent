@@ -14,10 +14,22 @@ function goTo(id: string) {
 function ReportReader({ run }: { run: ResearchRun }) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'done' | 'error'>('idle');
   const { report } = run;
+  const sourceIds = new Set(report.sections.flatMap((section) => section.sourceIds));
   // Danh mục nguồn được hiển thị riêng bên dưới, tránh lặp mục lục từ Markdown.
-  const sections = report.sections.filter((section) => ![
+  const isBibliography = (section: typeof report.sections[number]) => [
     'nguồn tham khảo', 'references', 'sources',
-  ].includes(section.title.trim().toLocaleLowerCase('vi')));
+  ].includes(section.title.trim().replace(/^\d+[.)]\s+/, '').toLocaleLowerCase('vi'));
+  const sections = report.sections.filter((section) => !isBibliography(section));
+  const entries = report.sections.filter(isBibliography).flatMap((section) =>
+    section.paragraphs.flatMap((paragraph) => paragraph.split('\n')).flatMap((line) => {
+      const number = line.match(/^\s*(\d+)[.)]\s+/)?.[1];
+      const urls = line.match(/https?:\/\/[^\s<>"`]+/g) ?? [];
+      return number ? urls.map((url) => ({ number: Number(number), url: url.replace(/[.,;:!?]+$/, '') })) : [];
+    }));
+  const sources = report.sources.filter((source) => sourceIds.has(source.id)).map((source) => ({
+    ...source, number: entries.find((entry) => entry.url.startsWith(source.url) &&
+      /^[)\]]*$/.test(entry.url.slice(source.url.length)))?.number,
+  })).sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
 
   async function copy() {
     try {
@@ -34,22 +46,28 @@ function ReportReader({ run }: { run: ResearchRun }) {
     <span className="sr-only" role="status">{copyStatus === 'done' ? 'Đã sao chép báo cáo Markdown.' : ''}</span>
     {copyStatus === 'error' && <p className="form-error" role="alert">Trình duyệt chưa cho phép sao chép. Bạn có thể tải báo cáo Markdown.</p>}
     <article className="report-document" aria-labelledby="report-title">
-      <header><h2 id="report-title" tabIndex={-1}>{report.title}</h2><p className="report-date">{formatDate(run.startedAt)} <span className="meta-separator" aria-hidden="true">·</span> <RunCode id={run.id} /> <span className="meta-separator" aria-hidden="true">·</span> {report.sources.length} nguồn đã truy xuất</p>
+      <header><h2 id="report-title" tabIndex={-1}>{report.title}</h2><p className="report-date">{formatDate(run.startedAt)} <span className="meta-separator" aria-hidden="true">·</span> <RunCode id={run.id} /> <span className="meta-separator" aria-hidden="true">·</span> {sources.length} nguồn được trích dẫn</p>
         <div className="report-prompt"><strong>Câu hỏi ban đầu</strong><p>{run.query}</p></div>
       </header>
       <nav className="report-toc" aria-label="Mục lục báo cáo"><h3>Mục lục</h3><ol>{sections.map((section) => <li key={section.id}><button type="button" className="text-link" onClick={() => goTo(`section-${section.id}`)}>{section.title}</button></li>)}<li><button type="button" className="text-link" onClick={() => goTo('report-references')}>Nguồn tham khảo</button></li></ol></nav>
       <div className="report-body">
-      {sections.map((section) => <section className="report-section" key={section.id} aria-labelledby={`section-${section.id}`}>
-        <h3 id={`section-${section.id}`} tabIndex={-1}>{section.title}</h3>
-        <MarkdownContent>{section.paragraphs.join('\n\n')}</MarkdownContent>
-        {section.sourceIds.map((id) => {
-          const number = report.sources.findIndex((source) => source.id === id) + 1;
-          if (!number) return null;
-          return <button type="button" className="citation" key={id} aria-label={`Xem nguồn ${number}`} onClick={() => goTo(`reference-${id}`)}>{number}</button>;
-        })}
-      </section>)}
+      {sections.map((section) => {
+        const markdown = section.paragraphs.join('\n\n');
+        const numbers = new Set(Array.from(markdown.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g))
+          .flatMap((match) => match[1].split(',').map(Number)));
+        return <section className="report-section" key={section.id} aria-labelledby={`section-${section.id}`}>
+          <h3 id={`section-${section.id}`} tabIndex={-1}>{section.title}</h3>
+          <MarkdownContent>{markdown}</MarkdownContent>
+          {sources.map((source, index) => {
+            if (!section.sourceIds.includes(source.id) && (source.number === undefined || !numbers.has(source.number))) return null;
+            const number = source.number ?? index + 1;
+            const suffix = sources.some((other) => other.id !== source.id && other.number === number) ? `: ${source.title}` : '';
+            return <button type="button" className="citation" key={source.id} aria-label={`Xem nguồn ${number}${suffix}`} title={source.title} onClick={() => goTo(`reference-${source.id}`)}>{number}</button>;
+          })}
+        </section>;
+      })}
       <section className="report-section report-references" aria-labelledby="report-references"><h3 id="report-references" tabIndex={-1}>Nguồn tham khảo</h3>
-        {report.sources.length ? <><p>Các URL dưới đây được công cụ tìm kiếm trả về trong phiên. Cần đọc nguồn gốc trước khi sử dụng trong báo cáo học thuật.</p><ol>{report.sources.map((source) => <li key={source.id} id={`reference-${source.id}`} tabIndex={-1}><a href={source.url} target="_blank" rel="noreferrer"><div><strong>{source.publisher}</strong><span>{source.title}</span></div><ArrowUpRight size={16} aria-hidden="true" /></a></li>)}</ol></> : <p>{run.mode === 'demo' ? 'Phiên demo bỏ qua truy xuất nguồn web.' : 'Phiên này chưa thu được nguồn web.'}</p>}
+        {sources.length ? <ol>{sources.map((source) => <li key={source.id} id={`reference-${source.id}`} value={source.number} tabIndex={-1}><a href={source.url} target="_blank" rel="noreferrer"><div><strong>{source.publisher}</strong><span>{source.title}</span></div><ArrowUpRight size={16} aria-hidden="true" /></a></li>)}</ol> : <p>{run.mode === 'demo' ? 'Phiên demo bỏ qua truy xuất nguồn web.' : 'Báo cáo chưa có trích dẫn khớp với nguồn đã thu thập. Xem các URL thu được trong phiên nghiên cứu.'}</p>}
       </section>
       <a className="text-link" href={hrefFor('research', run.id)}>Xem phiên nghiên cứu <ArrowRight size={16} aria-hidden="true" /></a>
       </div>

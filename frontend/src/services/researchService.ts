@@ -25,4 +25,30 @@ export const researchService = {
       body: JSON.stringify({ query, mode, requestId }),
     });
   },
+  get(id: string) {
+    return apiRequest<ResearchRun>(`/api/research/${id}`, { signal: AbortSignal.timeout(15000) });
+  },
+  cancel(id: string) {
+    return apiRequest<ResearchRun>(`/api/research/${id}/cancel`, { method: 'POST', signal: AbortSignal.timeout(15000) });
+  },
+  rename(id: string, title: string) {
+    return apiRequest<ResearchRun>(`/api/research/${id}`, {
+      method: 'PATCH',
+      signal: AbortSignal.timeout(15000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    });
+  },
+  delete(ids: string[]) {
+    if (ids.length === 1) return apiRequest<{ deletedIds: string[] }>(`/api/research/${ids[0]}`, {
+      method: 'DELETE',
+      signal: AbortSignal.timeout(15000),
+    });
+    return apiRequest<{ deletedIds: string[] }>('/api/research/delete', {
+      method: 'POST',
+      signal: AbortSignal.timeout(15000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+  },
 };

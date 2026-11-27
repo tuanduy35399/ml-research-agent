@@ -1,6 +1,7 @@
 """Đường dẫn và cấu hình chung. API key chỉ được đọc ở backend."""
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -13,6 +14,26 @@ DATA_DIR = PROJECT_DIR / os.getenv("RESEARCH_DATA_DIR", "agent_service/data")
 REPORTS_DIR = DATA_DIR / "reports"
 RUNS_DIR = DATA_DIR / "runs"
 DEFAULT_MODE = os.getenv("RESEARCH_MODE", "demo")
+
+
+@dataclass(frozen=True)
+class SearchLimits:
+    max_tasks: int = 3
+    parallel_agents: int = 2
+    per_run: int = 15
+    per_agent: int = 5
+    max_results: int = 5
+    attempt_timeout: float = 15
+    retries: int = 1
+    retry_delay: float = 0.25
+    agent_timeout: float = 75
+    agent_recursion: int = 24
+    no_new_queries: int = 2
+    min_score: float = 0.20
+    snippet_chars: int = 800
+
+
+SEARCH_LIMITS = SearchLimits()
 
 
 def missing_api_keys():

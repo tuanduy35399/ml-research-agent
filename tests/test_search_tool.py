@@ -1,8 +1,7 @@
-from types import SimpleNamespace
-from unittest.mock import Mock
+import json
 
+import httpx
 import pytest
-from tavily.exceptions import BadRequestError
 
 from agent_service.src import tools
 
@@ -12,27 +11,34 @@ from agent_service.src import tools
     '(SITE:who.int OR site:nih.gov)', 'site: who.int',
 ])
 def test_invalid_search_returns_feedback_without_calling_tavily(monkeypatch, query):
-    client = Mock()
-    monkeypatch.setattr(tools, 'TavilyClient', client)
+    def provider(request):
+        pytest.fail(f"Invalid query reached Tavily: {request.content!r}")
+
+    monkeypatch.setattr(tools, 'tavily_client', lambda: httpx.AsyncClient(transport=httpx.MockTransport(provider)))
     result = tools.research_web.invoke({'query': query})
     assert result['results'] == []
     assert result['error'] and result['instruction']
-    client.assert_not_called()
 
 
 def test_valid_search_preserves_keywords_and_site_filter(monkeypatch):
-    search = Mock(return_value={'results': [{'url': 'https://who.int/example'}]})
-    monkeypatch.setenv('TAVILY_API_KEY', 'test-key')
-    monkeypatch.setattr(tools, 'TavilyClient', lambda api_key: SimpleNamespace(search=search))
+    requests_made = []
+
+    def provider(request):
+        requests_made.append(json.loads(request.content))
+        return httpx.Response(200, json={'results': [{'url': 'https://who.int/example', 'content': 'Evidence'}]})
+
+    monkeypatch.setattr(tools, 'tavily_client', lambda: httpx.AsyncClient(transport=httpx.MockTransport(provider)))
     result = tools.research_web.invoke({'query': 'AI healthcare applications site:who.int'})
-    search.assert_called_once_with(query='AI healthcare applications site:who.int', max_results=5)
+    assert len(requests_made) == 1
+    assert requests_made[0]['query'] == 'AI healthcare applications'
+    assert requests_made[0]['include_domains'] == ['who.int']
+    assert requests_made[0]['max_results'] == 5
     assert len(result['results']) == 1
 
 
 def test_tavily_rejection_is_returned_to_agent_for_correction(monkeypatch):
-    search = Mock(side_effect=BadRequestError('Invalid query'))
-    monkeypatch.setenv('TAVILY_API_KEY', 'test-key')
-    monkeypatch.setattr(tools, 'TavilyClient', lambda api_key: SimpleNamespace(search=search))
+    reject_query = httpx.MockTransport(lambda request: httpx.Response(400))
+    monkeypatch.setattr(tools, 'tavily_client', lambda: httpx.AsyncClient(transport=reject_query))
     result = tools.research_web.invoke({'query': 'research terms'})
     assert result['results'] == [] and result['error']
     assert 'gọi lại' in result['instruction']

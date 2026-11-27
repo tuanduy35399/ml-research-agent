@@ -1,5 +1,7 @@
 from pydantic import BaseModel, Field
 
+from .settings import SEARCH_LIMITS
+
 
 #phan nay cho LeaderPlan doc thoi nen khong can original quesion va output file o Sub Agent 
 class Sub_Agent(BaseModel):
@@ -12,5 +14,5 @@ class Sub_Agent(BaseModel):
 class ResearchPlan(BaseModel):
     original_question: str
     analysis: str
-    sub_tasks: list[Sub_Agent] = Field(min_length=1, max_length=3)
+    sub_tasks: list[Sub_Agent] = Field(min_length=1, max_length=SEARCH_LIMITS.max_tasks)
 

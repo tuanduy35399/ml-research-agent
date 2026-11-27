@@ -1,5 +1,6 @@
 """Embedding bằng Jina API và dự đoán chủ đề bằng mô hình đã train."""
 
+import asyncio
 import hashlib
 import html
 import json
@@ -32,7 +33,7 @@ def clean_text(text: str) -> str:
 
 def embed_questions(
     questions, config=None, batch_size=32, cache_dir=None,
-    request_interval=5, request_timeout=120, max_retries=5,
+    request_interval=5, request_timeout=120, max_retries=5, *, stop=None,
 ):
     """Một câu hỏi thành một vector. Train và dự đoán dùng chung hàm này.
 
@@ -56,6 +57,12 @@ def embed_questions(
     if cache_dir is not None:
         cache_dir = Path(cache_dir)
         cache_dir.mkdir(parents=True, exist_ok=True)
+
+    def pause(seconds):
+        if stop is None:
+            time.sleep(seconds)
+        elif stop.wait(seconds):
+            raise asyncio.CancelledError
 
     batches = []
     for start in range(0, len(texts), batch_size):
@@ -81,10 +88,13 @@ def embed_questions(
             data = {**config, "input": batch}
             for attempt in range(max_retries + 1):
                 # Chỉ chờ khi cần gọi API; batch lấy từ cache không phải chờ.
-                time.sleep(request_interval)
+                pause(request_interval)
                 response = requests.post(
                     url, headers=headers, data=json.dumps(data), timeout=request_timeout,
                 )
+                if stop is not None and stop.is_set():
+                    response.close()
+                    raise asyncio.CancelledError
                 if response.status_code not in (429, 500, 502, 503, 504) or attempt == max_retries:
                     response.raise_for_status()
                     break
@@ -106,7 +116,7 @@ def embed_questions(
                     f"thử lại {attempt + 1}/{max_retries}...", flush=True,
                 )
                 response.close()
-                time.sleep(wait_seconds)
+                pause(wait_seconds)
             # Dùng index để giữ đúng thứ tự câu hỏi và nhãn, kể cả khi API trả đảo thứ tự.
             data = sorted(response.json()["data"], key=lambda item: item["index"])
             if [item["index"] for item in data] != list(range(len(batch))):

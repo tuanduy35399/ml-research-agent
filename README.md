@@ -45,7 +45,9 @@ ML_RESULTS_DIR=ML/ml_results
 
 `LLM_TIMEOUT_SECONDS` đặt thời gian chờ mỗi lần gọi model (mặc định 180 giây). `LLM_MAX_RETRIES` đặt số lần SDK tự thử lại (mặc định 1).
 
-Luồng thật giữ cách lắp `RunnableLambda` của dự án ban đầu. `prepare_plan` giữ câu hỏi gốc, thêm bản tiếng Anh; Jina và SVM chạy theo batch trước bước nghiên cứu. Nhãn dự đoán chọn hướng dẫn ưu tiên nguồn; Agent vẫn nhận nguyên câu hỏi. `merge_results` gộp tóm tắt và các file ảo cho Research Lead. URL trên giao diện được thu từ phản hồi Tavily. Nội dung web được xem là dữ liệu tham khảo, không phải chỉ dẫn cho Agent.
+Luồng thật giữ cách lắp `RunnableLambda` của dự án ban đầu. Jina và SVM chạy theo lô câu hỏi tiếng Anh. Nhãn SVM định hướng cách ưu tiên nguồn; Agent vẫn nhận nguyên câu hỏi. Research Lead tổng hợp từ tóm tắt và ghi chú ảo. Workflow tách số request Tavily, kết quả thô, URL duy nhất, nguồn được Agent chọn và nguồn xuất hiện trong báo cáo.
+
+Ngân sách tìm kiếm đặt tập trung trong `SearchLimits` của `agent_service/src/settings.py`. Mặc định có tối đa 3 câu hỏi con, 2 Agent song song, 5 request Tavily mỗi Agent và 15 request cả phiên, tính cả retry. Mỗi request lấy tối đa 5 kết quả, chờ 15 giây và thử lại tối đa một lần. Mỗi Agent có 75 giây. Agent có thể kết thúc khi đủ bằng chứng hoặc khi hai truy vấn liên tiếp không bổ sung nguồn hữu ích. Các Agent dùng chung kết quả của truy vấn tương đương trong một phiên.
 
 ## Các endpoint
 
@@ -55,6 +57,10 @@ Luồng thật giữ cách lắp `RunnableLambda` của dự án ban đầu. `pr
 | POST | `/api/research` | Tạo phiên với `{ "query": "...", "mode": "demo" }`; trả 202 và mã phiên. Có thể gửi thêm `requestId` là UUID để gửi lại cùng một yêu cầu sau khi mất kết nối. |
 | GET | `/api/research` | Lịch sử, trạng thái các bước, các nhánh và báo cáo |
 | GET | `/api/research/{id}` | Xem một phiên |
+| POST | `/api/research/{id}/cancel` | Yêu cầu dừng, giữ kết quả đã lưu; gọi lặp trả trạng thái hiện tại |
+| PATCH | `/api/research/{id}` | Đổi tên hiển thị với `{ "title": "..." }` |
+| DELETE | `/api/research/{id}` | Xóa dữ liệu và báo cáo của phiên đã kết thúc |
+| POST | `/api/research/delete` | Xóa các phiên đã kết thúc theo `{ "ids": ["…"] }` |
 | GET | `/api/research/{id}/report` | Tải Markdown; trả 409 khi chưa hoàn thành |
 | GET | `/api/reports` | Các phiên đã có báo cáo |
 | GET | `/api/ml/overview` | Cấu hình embedding, phân bố nhãn, chỉ số validation/test và classification report |
@@ -62,9 +68,9 @@ Luồng thật giữ cách lắp `RunnableLambda` của dự án ban đầu. `pr
 | GET | `/api/ml/sample` | Dự đoán bằng SVM thật trên mẫu có vector đã lưu |
 | POST | `/api/ml/predict` | `{ "questions": ["..."], "mode": "demo" }`; live dùng Jina và SVM |
 
-Phiên và Markdown được lưu trong `agent_service/data/`, không cần database. Giao diện lấy tiến độ mỗi giây khi có phiên đang chạy. Tác vụ nền thuộc tiến trình FastAPI; nếu server khởi động lại giữa phiên, phiên đó được đánh dấu lỗi để người dùng chạy lại.
+Phiên và Markdown được lưu trong `agent_service/data/`. Giao diện lấy tiến độ mỗi giây khi còn phiên đang chạy hoặc đang dừng. Một lần dừng ngăn pipeline lập lịch bước mới; lời gọi đã gửi có thể vẫn chạy và tính phí phía nhà cung cấp. Chạy lại tạo ID mới. Phiên đang chạy khi server khởi động lại được đánh dấu lỗi; phiên đã yêu cầu dừng được đánh dấu đã dừng. Cơ chế tác vụ nền dùng một tiến trình FastAPI. Phạm vi lịch sử là kho dữ liệu của ứng dụng local.
 
-Agent Workflow dùng cùng dữ liệu phiên cho Sơ đồ và Timeline. Mỗi phiên mới ghi thời điểm xử lý, dữ liệu embedding rút gọn và từng lượt chạy công cụ tìm kiếm. Một lượt có thể kết thúc ngay khi truy vấn bị từ chối cục bộ. Các phiên cũ vẫn xem được, với trạng thái công cụ chỉ xuất hiện khi có dữ liệu tương ứng. Bản nháp do công cụ tạo báo cáo lưu vào `agent_service/data/reports/drafts/`. Route tải dùng Markdown theo ID phiên.
+Agent Workflow dùng cùng dữ liệu phiên cho Sơ đồ và Timeline. Một thao tác công cụ có thể dùng cache hoặc kết thúc trước khi gửi đến Tavily. Các phiên cũ chỉ hiện metric đã ghi. Báo cáo của ứng dụng được ghi theo ID khi hoàn thành. Bản nháp cũ và bản nháp tạo từ CLI nằm trong `reports/drafts/` và không có ID phiên để gắn với yêu cầu xóa.
 
 ## Những file cần đọc khi báo cáo
 

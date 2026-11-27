@@ -1,5 +1,5 @@
 import { ArrowRight, ChartNoAxesColumnIncreasing, Database, FlaskConical, FunctionSquare, GitBranch, Info, ListFilter, Network, SlidersHorizontal, Target } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { trainingStages } from '../data/mlExamples';
 import { mlService } from '../services/mlService';
 import type { MLOverview, PredictionResult, RunMode } from '../types';
@@ -43,6 +43,7 @@ export function MLDashboard({ mode }: { mode: RunMode }) {
   const [prediction, setPrediction] = useState<PredictionResult | null>(null);
   const [predictionError, setPredictionError] = useState('');
   const [predicting, setPredicting] = useState(false);
+  const pending = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -55,37 +56,33 @@ export function MLDashboard({ mode }: { mode: RunMode }) {
   useEffect(() => {
     setPrediction(null);
     setPredictionError('');
+    setPredicting(false);
+    return () => pending.current?.abort();
   }, [mode]);
 
-  async function predict(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!query.trim()) { setPredictionError('Nhập câu hỏi trước khi dự đoán.'); return; }
+  async function requestPrediction(saved: boolean) {
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
     setPredicting(true);
     setPredictionError('');
     setPrediction(null);
     try {
-      const result = await mlService.predict(query.trim(), mode);
+      const result = saved ? await mlService.sample(request.signal) : await mlService.predict(query.trim(), mode, request.signal);
+      if (request.signal.aborted) return;
+      if (saved) setQuery(result.predictions[0].question);
       setPrediction(result);
     } catch (error) {
-      setPredictionError(error instanceof Error ? error.message : 'Không dự đoán được.');
+      if (!request.signal.aborted) setPredictionError(error instanceof Error ? error.message : 'Không dự đoán được.');
     } finally {
-      setPredicting(false);
+      if (!request.signal.aborted) setPredicting(false);
     }
   }
 
-  async function savedSample() {
-    setPredicting(true);
-    setPredictionError('');
-    setPrediction(null);
-    try {
-      const result = await mlService.sample();
-      setQuery(result.predictions[0].question);
-      setPrediction(result);
-    } catch (error) {
-      setPredictionError(error instanceof Error ? error.message : 'Không đọc được mẫu ML.');
-    } finally {
-      setPredicting(false);
-    }
+  function predict(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!query.trim()) { setPredictionError('Nhập câu hỏi trước khi dự đoán.'); return; }
+    void requestPrediction(false);
   }
 
   if (error) return <div className="page-width page-standard"><PageHeading title="Machine Learning" detail="Kết quả thực nghiệm" /><p className="notice notice-error" role="alert">{error}</p></div>;
@@ -157,7 +154,7 @@ export function MLDashboard({ mode }: { mode: RunMode }) {
           <textarea id="prediction-query" value={query} maxLength={1200} disabled={predicting} placeholder="Nhập câu hỏi cần phân loại…" onChange={(event) => { setQuery(event.target.value); setPredictionError(''); setPrediction(null); }} />
           <div className="prediction-actions"><button className="text-link" type="button" disabled={predicting} onClick={() => { setQuery(sample); setPrediction(null); }}>Điền ví dụ</button><button className="button button-primary" type="submit" disabled={predicting}>{predicting ? 'Đang dự đoán…' : 'Thử dự đoán'}</button></div>
         </form>
-        <button className="button button-secondary saved-sample-button" onClick={savedSample} disabled={predicting}>Thử SVM với mẫu đã embedding</button>
+        <button className="button button-secondary saved-sample-button" onClick={() => requestPrediction(true)} disabled={predicting}>Thử SVM với mẫu đã embedding</button>
         {predictionError && <p className="form-error" role="alert">{predictionError}</p>}
         {result && <div className="prediction-result" role="status">
           <div><strong>{prediction?.mode === 'demo' ? 'Nhãn demo từ khóa' : 'Nhãn dự đoán SVM'}</strong><span className="tag">{result.topic}</span></div>

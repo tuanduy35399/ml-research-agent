@@ -1,51 +1,34 @@
-import { ArrowRight, Braces, ChartNoAxesColumnIncreasing, ChevronDown, FileText, Focus, GitBranch, Globe, List, Maximize, Minus, Network, Plus, ScanText, Workflow as WorkflowIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { workflowGroups, type WorkflowGroup, type WorkflowNode } from '../services/workflowModel';
+import { ArrowRight, Braces, ChartNoAxesColumnIncreasing, ChevronDown, FileText, Focus, GitBranch, Globe, List, Maximize, Minimize, Minus, Network, PanelRight, Plus, ScanText, Workflow as WorkflowIcon } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
+import { workflowGroups, workflowLayout, workflowMetrics, workflowNodeWidth, type WorkflowGroup, type WorkflowNode } from '../services/workflowModel';
 import { hrefFor } from '../state/useRoute';
 import type { ResearchRun } from '../types';
-import { formatDuration, MarkdownContent, PageHeading, RunCode, StatusLabel, statusLabels } from './shared';
+import { formatDuration, MarkdownContent, PageHeading, RunCode, SessionStopButton, StatusLabel, statusLabels } from './shared';
 
 const icons = { input: ScanText, llm: Braces, data: FileText, ml: ChartNoAxesColumnIncreasing, agent: GitBranch, tool: Globe, output: FileText };
 const clock = new Intl.DateTimeFormat('vi-VN', { timeStyle: 'medium', timeZone: 'Asia/Ho_Chi_Minh' });
-const nodeWidth = 192;
-const nodeHeight = 78;
-const rowGap = 22;
-const laneGap = 18;
+const integer = new Intl.NumberFormat('vi-VN');
+const searchEndLabels: Record<string, string> = {
+  sufficient: 'Đã đủ thông tin',
+  insufficient: 'Nguồn hiện có chưa đủ căn cứ',
+  completed: 'Agent đã kết thúc tìm kiếm',
+  budget: 'Đạt giới hạn tìm kiếm',
+  no_new_results: 'Không tìm thấy thông tin mới',
+  timeout: 'Hết thời gian',
+  provider_error: 'Nhà cung cấp tìm kiếm gặp lỗi',
+  cancelled: 'Người dùng yêu cầu dừng',
+};
 
-function layout(groups: WorkflowGroup[]) {
-  const lanes = Math.max(1, ...groups.flatMap(({ rows }) => rows.map((row) => row.length)));
-  const width = Math.max(530, lanes * (nodeWidth + laneGap) + 30);
-  const positioned: { node: WorkflowNode; x: number; y: number; height: number }[] = [];
-  const edges: { x: number; y: number; endX: number; endY: number; active: boolean }[] = [];
-  const bands: { title: string; y: number; end: number; empty?: string }[] = [];
-  let previous: typeof positioned = [];
-  let y = 12;
-
-  for (const group of groups) {
-    const start = y;
-    y += 30;
-    if (!group.rows.length) y += 56;
-    for (const row of group.rows) {
-      const height = row.some((node) => node.tool) ? nodeHeight + 49 : nodeHeight;
-      const current = row.map((node, index) => ({
-        node, x: width / 2 + (index - (row.length - 1) / 2) * (nodeWidth + laneGap) - nodeWidth / 2, y, height,
-      }));
-      for (const to of current) {
-        for (const from of previous) {
-          edges.push({
-            x: from.x + nodeWidth / 2, y: from.y + from.height, endX: to.x + nodeWidth / 2, endY: to.y,
-            active: to.node.state?.status === 'running' && (from.node.state?.status === 'done' || from.node.state?.status === 'skipped'),
-          });
-        }
-      }
-      positioned.push(...current);
-      previous = current;
-      y += height + rowGap;
-    }
-    bands.push({ title: group.title, y: start, end: y - 9, empty: group.empty });
-    y += 5;
-  }
-  return { width, height: y, positioned, edges, bands };
+function SearchFacts({ metrics }: { metrics: ReturnType<typeof workflowMetrics> }) {
+  return <>
+    {metrics.providerCalls !== undefined
+      ? <div><dt>Lượt gọi Tavily</dt><dd>{integer.format(metrics.providerCalls)}</dd></div>
+      : metrics.invocations !== undefined && <div><dt>Lượt dùng công cụ đã ghi</dt><dd>{integer.format(metrics.invocations)}</dd></div>}
+    {metrics.rawResults !== undefined && <div><dt>Kết quả thô</dt><dd>{integer.format(metrics.rawResults)}</dd></div>}
+    <div><dt>URL duy nhất</dt><dd>{integer.format(metrics.uniqueUrls)}</dd></div>
+    {metrics.selectedSources !== undefined && <div><dt>Nguồn được chọn</dt><dd>{integer.format(metrics.selectedSources)}</dd></div>}
+    {metrics.citedSources !== undefined && <div><dt>Nguồn được trích dẫn</dt><dd>{integer.format(metrics.citedSources)}</dd></div>}
+  </>;
 }
 
 function NodeDetails({ node, run }: { node: WorkflowNode; run?: ResearchRun }) {
@@ -58,7 +41,10 @@ function NodeDetails({ node, run }: { node: WorkflowNode; run?: ResearchRun }) {
       {state?.model && <div><dt>Mô hình</dt><dd>{state.model}</dd></div>}
       {state?.batchSize !== undefined && <div><dt>Kích thước lô</dt><dd>{state.batchSize} câu hỏi</dd></div>}
       {state?.dimensions && <div><dt>Số chiều</dt><dd>{state.dimensions.toLocaleString('vi-VN')}</dd></div>}
-      {node.id.startsWith('sub_agent_') && node.summary && <div><dt>Nhãn chủ đề</dt><dd>{node.summary}</dd></div>}
+      {node.kind === 'agent' && node.tool && node.summary && <div><dt>Nhãn chủ đề</dt><dd>{node.summary}</dd></div>}
+      {node.queued && <div><dt>Đang chờ lượt</dt><dd>Các nhánh khác đang xử lý</dd></div>}
+      {node.search && <SearchFacts metrics={node.search} />}
+      {node.searchEndReason && searchEndLabels[node.searchEndReason] && <div><dt>Kết thúc tìm kiếm</dt><dd>{searchEndLabels[node.searchEndReason]}</dd></div>}
     </dl>
     {state?.status === 'error' && <p className="trace-error">{state.error ?? run?.error ?? 'Không hoàn thành bước này.'}</p>}
     {node.input && <details className="trace-field" open><summary>Đầu vào</summary><p>{node.input}</p></details>}
@@ -66,10 +52,17 @@ function NodeDetails({ node, run }: { node: WorkflowNode; run?: ResearchRun }) {
       {node.output && (node.kind === 'agent' ? <MarkdownContent compact>{node.output}</MarkdownContent> : <p>{node.output}</p>)}
       {!!state?.preview?.length && <p>Mẫu vector đầu tiên <code>[{state.preview.map((value) => value.toFixed(3)).join(', ')}, …]</code></p>}
     </details>}
-    {!!node.calls?.length && <details className="trace-field" open><summary>Lượt gọi công cụ tìm kiếm ({node.calls.length})</summary>
+    {!!node.calls?.length && <details className="trace-field" open><summary>Hoạt động Tavily ({node.calls.length})</summary>
       <ol className="trace-calls">{node.calls.map((call) => <li key={call.id}>
         <div><strong>Lượt {call.id}</strong><StatusLabel status={call.status} compact /></div>
-        <p>{call.startedAt !== undefined && clock.format(call.startedAt)}{call.elapsed != null && ' · ' + formatDuration(call.elapsed)}{call.resultCount !== undefined && ' · ' + call.resultCount + ' kết quả'}</p>
+        <p>{[
+          call.startedAt !== undefined && clock.format(call.startedAt),
+          call.elapsed != null && formatDuration(call.elapsed),
+          call.providerCalls !== undefined && integer.format(call.providerCalls) + ' lượt gọi Tavily',
+          call.rawResultCount !== undefined && integer.format(call.rawResultCount) + ' kết quả thô',
+          call.uniqueResultCount !== undefined && integer.format(call.uniqueResultCount) + ' URL duy nhất',
+          call.rawResultCount === undefined && call.resultCount !== undefined && integer.format(call.resultCount) + ' kết quả đã ghi',
+        ].filter(Boolean).join(' · ')}</p>
         {call.error && <p className="trace-error">{call.error}</p>}
       </li>)}</ol>
     </details>}
@@ -80,23 +73,36 @@ function NodeDetails({ node, run }: { node: WorkflowNode; run?: ResearchRun }) {
   </div>;
 }
 
-function GraphCanvas({ groups, selected, onSelect }: { groups: WorkflowGroup[]; selected: string; onSelect: (id: string) => void }) {
-  const { width, height, positioned, edges, bands } = layout(groups);
+function GraphCanvas({ groups, selected, live, inspector, inspectorId, onSelect, onToggleInspector }: {
+  groups: WorkflowGroup[]; selected?: string; live: boolean; inspector: boolean; inspectorId: string;
+  onSelect: (id: string) => void; onToggleInspector: () => void;
+}) {
+  const { width, height, positioned, edges, bands } = workflowLayout(groups, live);
+  const arrowId = useId();
   const viewport = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const interacted = useRef(false);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
     const box = viewport.current;
     if (!box) return;
     const observer = new ResizeObserver(() => {
-      if (!interacted.current && box.clientWidth) setZoom(Math.min(1, Math.max(.58, (box.clientWidth - 16) / width)));
+      if (!interacted.current && box.clientWidth) setZoom(Math.min(1, Math.max(.78, (box.clientWidth - 8) / width)));
     });
     observer.observe(box);
     return () => observer.disconnect();
   }, [width]);
+
+  useEffect(() => {
+    function syncFullscreen() {
+      setFullscreen(document.fullscreenElement === panel.current?.closest('.trace-grid'));
+    }
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
 
   function changeZoom(value: number) {
     interacted.current = true;
@@ -115,11 +121,6 @@ function GraphCanvas({ groups, selected, onSelect }: { groups: WorkflowGroup[]; 
     if (!drag.current) return;
     const { x, y, left, top } = drag.current;
     event.currentTarget.scrollTo(left + x - event.clientX, top + y - event.clientY);
-  }
-
-  function select(id: string) {
-    interacted.current = true;
-    onSelect(id);
   }
 
   function fit() {
@@ -141,41 +142,46 @@ function GraphCanvas({ groups, selected, onSelect }: { groups: WorkflowGroup[]; 
 
   return <div className="graph-panel" ref={panel}>
     <div className="trace-graph-bar">
-      <span>Kéo hoặc cuộn để xem sơ đồ</span>
+      <button className="trace-inspector-toggle" type="button" aria-expanded={inspector} aria-controls={inspectorId} onClick={onToggleInspector}>
+        <PanelRight size={16} aria-hidden="true" />{inspector ? 'Ẩn chi tiết' : 'Mở chi tiết'}
+      </button>
       <div className="trace-zoom" role="group" aria-label="Điều khiển sơ đồ">
-        <button className="icon-button" type="button" aria-label="Thu nhỏ" onClick={() => changeZoom(zoom / 1.2)} disabled={zoom <= .24}><Minus size={16} /></button>
+        <button className="icon-button" type="button" aria-label="Thu nhỏ" title="Thu nhỏ" onClick={() => changeZoom(zoom / 1.2)} disabled={zoom <= .24}><Minus size={16} /></button>
         <output aria-label="Tỷ lệ hiển thị">{Math.round(zoom * 100)}%</output>
-        <button className="icon-button" type="button" aria-label="Phóng to" onClick={() => changeZoom(zoom * 1.2)} disabled={zoom >= 1.5}><Plus size={16} /></button>
-        <button className="icon-button" type="button" aria-label="Vừa khung nhìn" onClick={fit}><Focus size={17} /></button>
-        {document.fullscreenEnabled && <button className="icon-button" type="button" aria-label="Bật hoặc tắt toàn màn hình" onClick={toggleFullscreen}><Maximize size={15} /></button>}
+        <button className="icon-button" type="button" aria-label="Phóng to" title="Phóng to" onClick={() => changeZoom(zoom * 1.2)} disabled={zoom >= 1.5}><Plus size={16} /></button>
+        <button className="icon-button" type="button" aria-label="Vừa khung nhìn" title="Vừa khung nhìn" onClick={fit}><Focus size={17} /></button>
+        {document.fullscreenEnabled && <button className="icon-button" type="button" aria-label={fullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'}
+          title={fullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'} onClick={toggleFullscreen}>
+          {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
+        </button>}
       </div>
     </div>
     <div ref={viewport} className="graph-viewport trace-viewport" tabIndex={0} aria-label="Sơ đồ có thể cuộn" role="region"
       onPointerDown={startPan} onPointerMove={pan} onLostPointerCapture={() => { drag.current = null; }}>
       <div className="trace-world-size" style={{ width: width * zoom, height: height * zoom }}>
         <div className="graph-world" style={{ width, height, transform: 'scale(' + zoom + ')' }}>
-          {bands.map((band) => <div key={band.title} className="trace-band" style={{ top: band.y, height: band.end - band.y }}>
+          {bands.map((band) => <div key={band.title} className="trace-band" style={{ top: band.y, height: band.height }}>
             <span>{band.title}</span>{band.empty && <p>{band.empty}</p>}
           </div>)}
           <svg viewBox={'0 0 ' + width + ' ' + height} className="graph-edges" aria-hidden="true">
-            <defs><marker id="trace-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M1,1 L7,4 L1,7" /></marker></defs>
-            {edges.map(({ x, y, endX, endY, active }, i) => {
-              const middle = (y + endY) / 2;
-              const path = x === endX ? 'M' + x + ',' + y + ' V' + endY : 'M' + x + ',' + y + ' V' + middle + ' H' + endX + ' V' + endY;
-              return <path className={active ? 'edge-active' : undefined} key={i} d={path} markerEnd="url(#trace-arrow)" />;
-            })}
+            <defs><marker id={arrowId} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M1,1 L7,4 L1,7" /></marker></defs>
+            {edges.map(({ path, active, arrow }) => <path key={path} className={active ? 'edge-active' : undefined}
+              d={path} markerEnd={arrow ? 'url(#' + arrowId + ')' : undefined} />)}
           </svg>
           {positioned.map(({ node, x, y, height }) => {
             const Icon = icons[node.kind];
             const tool = node.tool;
             return <div key={node.id} className={'graph-node trace-node kind-' + node.kind + (node.state ? ' node-' + node.state.status : '')}
-              style={{ left: x, top: y, width: nodeWidth, height }} data-node-id={node.id}>
-              <button type="button" className="trace-node-main" aria-pressed={selected === node.id} onClick={() => select(node.id)}>
-                <span className="node-icon"><Icon size={18} aria-hidden="true" /></span>
-                <span className="trace-node-title"><strong>{node.title}</strong><small>{node.summary ?? node.role}</small></span>
-                {node.state && <span className="trace-node-status"><StatusLabel status={node.state.status} compact />{node.state.elapsed != null && <small>{formatDuration(node.state.elapsed)}</small>}</span>}
+              style={{ left: x, top: y, width: workflowNodeWidth, height }} data-node-id={node.id}>
+              <button type="button" className="trace-node-main" aria-pressed={selected === node.id} onClick={() => onSelect(node.id)}>
+                <span className="node-icon"><Icon size={16} aria-hidden="true" /></span>
+                <span className="trace-node-title"><strong>{node.title}</strong><small title={node.summary ?? node.role}>{node.summary ?? node.role}</small></span>
+                {node.state && <span className="trace-node-status">
+                  {node.queued ? <small className="trace-queue">Đang chờ lượt</small> : <StatusLabel status={node.state.status} compact />}
+                  {node.state.elapsed != null && <small>{formatDuration(node.state.elapsed)}</small>}
+                </span>}
               </button>
-              {tool && <button className="graph-tool" type="button" aria-pressed={selected === tool.id} onClick={() => select(tool.id)}>
+              {tool && <button className="graph-tool" type="button" aria-pressed={selected === tool.id} onClick={() => onSelect(tool.id)}>
                 <Globe size={14} aria-hidden="true" />{tool.title}
                 {tool.state && <span className={'tool-state status-' + tool.state.status}>{statusLabels[tool.state.status]}</span>}
               </button>}
@@ -190,10 +196,18 @@ function GraphCanvas({ groups, selected, onSelect }: { groups: WorkflowGroup[]; 
 
 function TimelineStep({ node, run, onSelect }: { node: WorkflowNode; run?: ResearchRun; onSelect: (id: string) => void }) {
   const Icon = icons[node.kind];
+  const startedAt = node.state?.startedAt;
+  const endedAt = node.state?.endedAt;
+  const time = startedAt !== undefined
+    ? clock.format(startedAt) + (endedAt !== undefined ? ' – ' + clock.format(endedAt) : '')
+    : endedAt !== undefined ? 'Kết thúc lúc ' + clock.format(endedAt) : undefined;
   return <details className="timeline-step">
     <summary onClick={() => onSelect(node.id)}>
       <span className={'node-icon kind-' + node.kind}><Icon size={17} aria-hidden="true" /></span>
-      <span><strong>{node.title}</strong><small>{node.summary ?? node.role}</small></span>
+      <span><strong>{node.title}</strong><small>{node.summary ?? node.role}</small>
+        {time && <small className="timeline-time">{time}</small>}
+        {node.queued && <small>Đang chờ lượt chạy</small>}
+      </span>
       {node.state && <StatusLabel status={node.state.status} compact />}
       <ChevronDown size={15} aria-hidden="true" />
     </summary>
@@ -205,30 +219,58 @@ function Timeline({ groups, run, onSelect }: { groups: WorkflowGroup[]; run?: Re
   return <ol className="workflow-timeline" aria-label="Timeline của phiên">{groups.map((group) => <li key={group.title}>
     <h2>{group.title}</h2>
     {group.empty && <p className="timeline-empty">{group.empty}</p>}
-    {group.rows.flat().map((node) => <div className={node.tool ? 'timeline-branch' : undefined} key={node.id}>
+    {group.nodes.map((node) => <div className={node.tool ? 'timeline-branch' : undefined} key={node.id}>
       <TimelineStep node={node} run={run} onSelect={onSelect} />
       {node.tool && <TimelineStep node={node.tool} run={run} onSelect={onSelect} />}
     </div>)}
-  </li>)}</ol>;
+  </li>)}
+    {(run?.snapshot.status === 'cancelled' || run?.snapshot.status === 'cancelling') && <li className="timeline-stop">
+      <h2>{run.snapshot.status === 'cancelled' ? 'Đã dừng nghiên cứu' : 'Đang dừng nghiên cứu'}</h2>
+      {run.snapshot.cancelRequestedAt !== undefined && <p>Yêu cầu dừng lúc {clock.format(run.snapshot.cancelRequestedAt)}</p>}
+      {run.snapshot.endedAt !== undefined && <p>Kết thúc lúc {clock.format(run.snapshot.endedAt)}</p>}
+    </li>}
+  </ol>;
 }
 
-export function Workflow({ run }: { run?: ResearchRun }) {
+function RunSummary({ run }: { run: ResearchRun }) {
+  const metrics = workflowMetrics(run);
+  const agentsDone = run.tasks.filter((task) => run.snapshot.tasks[task.id]?.agent.status === 'done').length;
+  const calls = metrics.providerCalls ?? metrics.invocations;
+  return <dl className="trace-run-summary">
+    <div><dt>Trạng thái</dt><dd><StatusLabel status={run.snapshot.status} compact /></dd></div>
+    <div><dt>Agent hoàn thành</dt><dd>{agentsDone}/{run.tasks.length}</dd></div>
+    {calls !== undefined && <div><dt>{metrics.providerCalls !== undefined ? 'Lượt gọi Tavily' : 'Lượt dùng công cụ đã ghi'}</dt><dd>{integer.format(calls)}</dd></div>}
+    {metrics.rawResults !== undefined && <div><dt>Kết quả thô</dt><dd>{integer.format(metrics.rawResults)}</dd></div>}
+    <div><dt>URL duy nhất</dt><dd>{integer.format(metrics.uniqueUrls)}</dd></div>
+    {metrics.citedSources !== undefined && <div><dt>Nguồn được trích dẫn</dt><dd>{integer.format(metrics.citedSources)}</dd></div>}
+    {metrics.duration !== undefined && <div><dt>Thời gian thực thi</dt><dd>{formatDuration(metrics.duration)}</dd></div>}
+  </dl>;
+}
+
+export function Workflow({ run, onStop }: { run?: ResearchRun; onStop: (id: string) => void }) {
   const [view, setView] = useState<'graph' | 'timeline' | 'architecture'>(() => run && matchMedia('(max-width: 600px)').matches ? 'timeline' : run ? 'graph' : 'architecture');
   const [selection, setSelection] = useState('query');
+  const [inspector, setInspector] = useState(false);
+  const inspectorId = useId();
   const currentRun = view === 'architecture' ? undefined : run;
   const groups = workflowGroups(currentRun);
-  const nodes = groups.flatMap((group) => group.rows.flat().flatMap((node) => node.tool ? [node, node.tool] : [node]));
+  const nodes = groups.flatMap((group) => group.nodes.flatMap((node) => node.tool ? [node, node.tool] : [node]));
   const selected = nodes.find((node) => node.id === selection) ?? nodes[0];
   const Icon = icons[selected.kind];
 
   return <div className="page-width page-standard workflow-page">
-    <PageHeading title="Agent Workflow" detail="Theo dõi từng bước xử lý và kết quả của phiên nghiên cứu." action={run && <a className="button button-secondary" href={hrefFor('research', run.id)}>Về phiên nghiên cứu <ArrowRight size={17} aria-hidden="true" /></a>} />
-    <div className="trace-run">
-      {run ? <>
-        <div className="trace-run-meta"><RunCode id={run.id} /><span>{run.mode === 'live' ? 'API thật' : 'Demo'}</span><StatusLabel status={run.snapshot.status} />{run.tasks.length > 0 && <span>{run.tasks.length} nhánh</span>}</div>
-        <p>{run.query}</p>
-      </> : <p>Chưa chọn phiên. Mở một phiên từ lịch sử để theo dõi quá trình thực thi.</p>}
-    </div>
+    <PageHeading title="Agent Workflow" detail={run ? 'Chọn một bước để xem đầu vào, đầu ra và thời gian xử lý.' : 'Mở một phiên từ lịch sử để theo dõi quá trình thực thi.'}
+      action={run && <a className="button button-secondary" href={hrefFor('research', run.id)}>Về phiên nghiên cứu <ArrowRight size={17} aria-hidden="true" /></a>} />
+    {run && <div className="trace-run">
+      <div className="trace-run-header">
+        <div className="trace-run-caption">
+          <p title={run.query}>{run.query}</p>
+          <div className="trace-run-meta"><RunCode id={run.id} /><span>{run.mode === 'live' ? 'API thật' : 'Demo'}</span></div>
+        </div>
+        <SessionStopButton run={run} onStop={onStop} />
+      </div>
+      <RunSummary run={run} />
+    </div>}
     {currentRun?.error && <p className="notice notice-error" role="alert">{currentRun.error}</p>}
     <div className="trace-toolbar">
       {run && <div className="segmented" aria-label="Chế độ xem workflow" role="group">
@@ -236,15 +278,15 @@ export function Workflow({ run }: { run?: ResearchRun }) {
         <button type="button" aria-pressed={view === 'timeline'} onClick={() => setView('timeline')}><List size={16} aria-hidden="true" />Timeline</button>
         <button type="button" aria-pressed={view === 'architecture'} onClick={() => setView('architecture')}><Network size={15} aria-hidden="true" />Kiến trúc</button>
       </div>}
-      {currentRun && <span>{currentRun.mode === 'demo' ? 'Demo bỏ qua Jina và Tavily' : 'Tối đa hai Agent chạy song song'}</span>}
-      {view === 'architecture' && <span>Sơ đồ tĩnh của pipeline Python</span>}
+      {view === 'architecture' && <span>Pipeline Python</span>}
+      {currentRun?.snapshot.status === 'done' && <a className="text-link" href={hrefFor('reports', currentRun.id)}>Đọc báo cáo <ArrowRight size={16} aria-hidden="true" /></a>}
     </div>
-    {view === 'architecture' && <p className="workflow-note">LLM lập kế hoạch. Jina tạo vector theo lô, SVM gán nhãn, rồi các Research Agent có thể gọi Tavily trước khi gộp kết quả.</p>}
-    {currentRun?.snapshot.status === 'done' && <a className="text-link trace-report-link" href={hrefFor('reports', currentRun.id)}>Đọc báo cáo <ArrowRight size={16} aria-hidden="true" /></a>}
     {view === 'timeline' && <Timeline groups={groups} run={currentRun} onSelect={setSelection} />}
-    <div className="workflow-grid trace-grid" hidden={view === 'timeline'}>
-      <GraphCanvas groups={groups} selected={selected.id} onSelect={setSelection} />
-      <aside className="node-panel trace-inspector" aria-label="Chi tiết bước">
+    <div className={'workflow-grid trace-grid' + (inspector ? ' trace-grid-inspecting' : '')} hidden={view === 'timeline'}>
+      <GraphCanvas groups={groups} selected={inspector ? selected.id : undefined} live={currentRun?.snapshot.status === 'running'}
+        inspector={inspector} inspectorId={inspectorId}
+        onSelect={(id) => { setSelection(id); setInspector(true); }} onToggleInspector={() => setInspector(!inspector)} />
+      <aside id={inspectorId} className="node-panel trace-inspector" aria-label="Chi tiết bước" hidden={!inspector}>
         <div className="node-picker"><label htmlFor="node-selection">Chọn bước để xem chi tiết</label><select id="node-selection" value={selected.id} onChange={(event) => {
           const id = event.target.value;
           setSelection(id);

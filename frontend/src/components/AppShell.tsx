@@ -2,6 +2,7 @@ import { BookOpenText, ChevronRight, ClipboardList, FlaskConical, GitBranch, Men
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { hrefFor, type Page } from '../state/useRoute';
 import type { Health, ResearchRun, RunMode } from '../types';
+import { sessionTitle, SessionOptions, type SessionAction } from './SessionHistory';
 
 const navigation = [
   { page: 'research', label: 'Research', icon: Search },
@@ -10,13 +11,12 @@ const navigation = [
   { page: 'reports', label: 'Reports', icon: BookOpenText },
 ] as const;
 
-export function AppShell({ page, run, recent, onNew, children, mode, onModeChange, health }: { page: Page; run?: ResearchRun; recent: ResearchRun[]; onNew: () => void; children: ReactNode; mode: RunMode; onModeChange: (mode: RunMode) => void; health: Health | null }) {
+export function AppShell({ page, run, recent, onNew, onSessionAction, children, mode, onModeChange, health }: { page: Page; run?: ResearchRun; recent: ResearchRun[]; onNew: () => void; onSessionAction: (action: SessionAction) => void; children: ReactNode; mode: RunMode; onModeChange: (mode: RunMode) => void; health: Health | null }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [showAllRecent, setShowAllRecent] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const closeTrigger = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
-  const pageLabel = navigation.find((item) => item.page === page)?.label;
+  const pageLabel = page === 'history' ? 'Lịch sử nghiên cứu' : navigation.find((item) => item.page === page)?.label;
   const runId = run?.id;
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
@@ -33,7 +33,7 @@ export function AppShell({ page, run, recent, onNew, children, mode, onModeChang
     function handleKey(event: KeyboardEvent) {
       if (event.key === 'Escape') closeMenu();
       if (event.key === 'Tab') {
-        const items = Array.from(sidebar.current?.querySelectorAll<HTMLElement>('a[href], button') ?? []).filter((item) => item.offsetParent);
+        const items = Array.from(sidebar.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), summary') ?? []).filter((item) => item.offsetWidth && item.offsetHeight);
         const first = items[0];
         const last = items.at(-1);
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
@@ -72,8 +72,14 @@ export function AppShell({ page, run, recent, onNew, children, mode, onModeChang
       </nav>
       <section className="recent-list" aria-labelledby="recent-title">
         <h2 id="recent-title">Lịch sử nghiên cứu</h2>
-        {(showAllRecent ? recent : recent.slice(0, 5)).map((item) => <a key={item.id} href={hrefFor('research', item.id)} aria-current={page === 'research' && runId === item.id ? 'true' : undefined} onClick={focusMain}><ClipboardList size={16} aria-hidden="true" /><span title={item.title}>{item.title}</span></a>)}
-        {recent.length > 5 && <button className="text-link recent-toggle" type="button" aria-expanded={showAllRecent} onClick={() => setShowAllRecent(!showAllRecent)}>{showAllRecent ? 'Thu gọn' : 'Xem tất cả phiên'}</button>}
+        {recent.slice(0, 5).map((item) => <div key={item.id} className="recent-row">
+          <a href={hrefFor('research', item.id)} aria-current={page === 'research' && runId === item.id ? 'true' : undefined} onClick={focusMain}><ClipboardList size={16} aria-hidden="true" /><span title={item.title}>{sessionTitle(item)}</span></a>
+          <SessionOptions run={item} onAction={(action) => {
+            setMenuOpen(false);
+            onSessionAction(action);
+          }} />
+        </div>)}
+        {recent.length > 0 && <a className="text-link recent-toggle" href={hrefFor('history')} aria-current={page === 'history' ? 'page' : undefined} onClick={focusMain}>Xem tất cả phiên</a>}
         {recent.length === 0 && <p>Các phiên sẽ xuất hiện ở đây.</p>}
       </section>
     </aside>
@@ -83,11 +89,11 @@ export function AppShell({ page, run, recent, onNew, children, mode, onModeChang
         <div className="breadcrumb"><span>Không gian nghiên cứu</span><ChevronRight size={14} aria-hidden="true" /><strong>{pageLabel}</strong></div>
         <div className="topbar-mode">
           <span className="mode-dot" aria-hidden="true" />
-          <select aria-label="Chế độ xử lý" value={mode} disabled={!health} onChange={(event) => onModeChange(event.target.value as RunMode)}>
+          {run ? <span>{run.mode === 'demo' ? 'Phiên demo' : 'API thật'}</span> : <select aria-label="Chế độ xử lý" value={mode} disabled={!health} onChange={(event) => onModeChange(event.target.value as RunMode)}>
             <option value="demo">Demo · không cần API</option>
             <option value="live">API thật</option>
-          </select>
-          {mode === 'live' && health && !health.liveReady && <span title={`Thiếu: ${health.missingKeys.join(', ')}`}>Chưa cấu hình đủ</span>}
+          </select>}
+          {!run && mode === 'live' && health && !health.liveReady && <span title={`Thiếu: ${health.missingKeys.join(', ')}`}>Chưa cấu hình đủ</span>}
         </div>
       </div>
       <main tabIndex={-1} id="main-content">{children}</main>

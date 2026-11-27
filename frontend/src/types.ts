@@ -1,6 +1,10 @@
-export type Status = 'waiting' | 'running' | 'done' | 'error' | 'skipped';
+export type Status = 'waiting' | 'running' | 'done' | 'error' | 'skipped' | 'cancelling' | 'cancelled';
 export type StageId = 'plan' | 'embedding' | 'classify' | 'agents' | 'report';
 export type RunMode = 'demo' | 'live';
+
+export function isActive(status: Status) {
+  return status === 'waiting' || status === 'running' || status === 'cancelling';
+}
 
 export interface Health {
   status: string;
@@ -25,6 +29,8 @@ export interface ResearchTask {
   role: string;
   summary: string;
   sourceIds: string[];
+  retrievedSourceIds?: string[];
+  selectedSourceIds?: string[];
 }
 
 export interface ReportSection {
@@ -50,11 +56,16 @@ export interface StepState {
   batchSize?: number;
   preview?: number[];
   error?: string;
+  searchEndReason?: string;
 }
 
 export interface SearchCall extends StepState {
   id: number;
   resultCount?: number;
+  providerCalls?: number;
+  rawResultCount?: number;
+  uniqueResultCount?: number;
+  newSessionResultCount?: number;
 }
 
 export interface ResearchSnapshot {
@@ -65,6 +76,8 @@ export interface ResearchSnapshot {
   tasks: Record<string, { agent: StepState; search: StepState & { calls?: SearchCall[] } }>;
   aggregation?: StepState;
   revision?: number;
+  endedAt?: number;
+  cancelRequestedAt?: number;
 }
 
 export interface ResearchRun {
