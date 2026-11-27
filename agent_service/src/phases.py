@@ -59,7 +59,7 @@ def run_agent_sync(task: dict) ->dict:
     
     agent, agent_input, sources= build_agent(task)
     
-    print(f"[{task["agent_id"]}] | Dang tien hanh nghien cuu: {task["sub_query"]}")
+    print(f"[{task["agent_id"]}] | Dang tien hanh nghien cuu")
     result= agent.invoke(agent_input)
     print(f"[{task['agent_id']}] | Hoan thanh cong viec!!")
     return {
@@ -75,7 +75,7 @@ def run_agent_sync(task: dict) ->dict:
 async def run_agent_async(task: dict) ->dict:
     
     agent, agent_input, sources= build_agent(task)
-    print(f"[{task["agent_id"]}] | Dang tien hanh nghien cuu: {task["sub_query"]}")
+    print(f"[{task["agent_id"]}] | Dang tien hanh nghien cuu")
     result= await agent.ainvoke(agent_input, config={"recursion_limit": 60})
     print(f"[{task['agent_id']}] | Hoan thanh cong viec!!")
     return {
@@ -98,7 +98,6 @@ def merge_results(sub_results: list[dict]) -> dict:
     for res in sub_results:
         shared_files.update(res["files"])
         summaries.append(f"### Bao cao tu {res['agent_id']}\nNoi dung: {res["summary"]}")
-        print(f"### Bao cao tu {res['agent_id']}\nNoi dung: {res["summary"]}")
     
     return {
         "messages": [HumanMessage(content=f"Cau hoi goc: {original_question}\nKet qua tu cac sub{summaries}")],

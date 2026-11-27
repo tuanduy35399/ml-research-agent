@@ -119,7 +119,7 @@ async def execute_research(run):
         run["markdown"] = markdown
         run["report"] = make_report(run["title"], markdown, run["report"]["sources"])
         REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-        (REPORTS_DIR / f"{run['id']}.md").write_text(markdown, encoding="utf-8")
+        (REPORTS_DIR / f"{run['id']}.md").write_text(markdown, encoding="utf-8", newline="")
         on_progress("report", "done")
         run["snapshot"]["status"] = "done"
         run["snapshot"]["activeStage"] = None

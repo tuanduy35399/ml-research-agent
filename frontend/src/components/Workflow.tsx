@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { exampleTasks, suggestions } from '../data/researchExamples';
 import { hrefFor } from '../state/useRoute';
 import type { ResearchRun, ResearchSnapshot, StepState } from '../types';
-import { formatDuration, PageHeading, RunCode, StatusLabel, statusLabels } from './shared';
+import { formatDuration, MarkdownContent, PageHeading, RunCode, StatusLabel, statusLabels } from './shared';
 
 type Kind = 'input' | 'llm' | 'ml' | 'agent' | 'tool' | 'data';
 type GraphNode = { id: string; title: string; detail: string; kind: Kind; x: number; y: number; in: string; out: string; state: StepState; topic?: string; sourceIds?: string[]; isDemo?: boolean };
@@ -42,8 +42,8 @@ function workflowGraph(showProgress: boolean, run: ResearchRun | undefined, snap
 
   {
     nodes.push(
-      { id: 'embedding', title: 'Embedding', detail: 'Jina v5 · 1.024 chiều', kind: 'ml', x: columns[2], y: 113, in: textIfDone(plan, (tasks[0]?.englishQuestion ?? tasks[0]?.question ?? question)), out: textIfDone(embedding, run?.mode === 'demo' ? 'Demo: không gọi Jina API.' : 'Mỗi câu hỏi là một vector Jina chuẩn hóa có 1.024 chiều.'), state: embedding, isDemo: run?.mode === 'demo' },
-      { id: 'classification', title: 'ML Classification', detail: 'Gắn nhãn chủ đề', kind: 'ml', x: columns[1], y: 113, in: textIfDone(embedding, run?.mode === 'demo' ? 'Demo dùng từ khóa trong câu hỏi, không tạo vector Jina.' : 'Vector Jina cho từng câu hỏi tiếng Anh.'), out: textIfDone(classify, topics), state: classify, topic: classify.status === 'done' ? topics : undefined, isDemo: run?.mode === 'demo' },
+      { id: 'embedding', title: 'Embedding', detail: 'Jina v5 · 1.024 chiều', kind: 'ml', x: columns[2], y: 113, in: showProgress ? textIfDone(plan, tasks[0]?.englishQuestion ?? tasks[0]?.question ?? question) : 'Các câu hỏi con đã chuyển sang tiếng Anh.', out: showProgress && embedding.status !== 'done' ? 'Chưa có vector.' : run?.mode === 'demo' ? 'Demo: không gọi Jina API.' : 'Mỗi câu hỏi là một vector Jina chuẩn hóa có 1.024 chiều.', state: embedding, isDemo: run?.mode === 'demo' },
+      { id: 'classification', title: 'ML Classification', detail: 'Gắn nhãn chủ đề', kind: 'ml', x: columns[1], y: 113, in: textIfDone(embedding, run?.mode === 'demo' ? 'Demo dùng từ khóa trong câu hỏi, không tạo vector Jina.' : 'Vector Jina cho từng câu hỏi tiếng Anh.'), out: showProgress ? textIfDone(classify, topics) : 'Nhãn chủ đề do SVM dự đoán cho từng câu hỏi.', state: classify, topic: classify.status === 'done' ? topics : undefined, isDemo: run?.mode === 'demo' },
     );
     edges.push({ from: 'chunks', to: 'embedding', path: 'branch' }, { from: 'embedding', to: 'classification', path: 'reverse' });
   }
@@ -199,18 +199,18 @@ function GraphCanvas({ nodes, edges, height, selected, onSelect, showProgress }:
 }
 
 export function Workflow({ run, snapshot }: { run?: ResearchRun; snapshot?: ResearchSnapshot }) {
-  const [showProgress, setShowProgress] = useState(true);
+  const showProgress = Boolean(run && snapshot);
   const [selection, setSelection] = useState('query');
   const { nodes, edges, height, taskCount } = useMemo(() => workflowGraph(showProgress, run, snapshot), [showProgress, run, snapshot]);
   const selected = nodes.find((node) => node.id === selection) ?? nodes[0];
+  const hasAgentSummary = showProgress && selected.state.status === 'done' && run?.tasks.some((task) => task.id === selected.id);
   const Icon = icons[selected.kind];
   const relatedSources = run?.report.sources.filter((source) => selected.sourceIds?.includes(source.id)) ?? [];
 
   return <div className="page-width page-standard workflow-page">
     <PageHeading title="Agent Workflow" detail="Theo dõi cách yêu cầu được phân tích, phân công và tổng hợp thành báo cáo." action={run && <a className="button button-secondary" href={hrefFor('research', run.id)}>Về phiên nghiên cứu <ArrowRight size={17} aria-hidden="true" /></a>} />
     <div className="workflow-toolbar">
-      <div className="segmented" role="group" aria-label="Chọn luồng"><button type="button" aria-pressed={showProgress} onClick={() => setShowProgress(true)}>Tiến độ phiên</button><button type="button" aria-pressed={!showProgress} onClick={() => setShowProgress(false)}>Luồng trong mã</button></div>
-      <div className="workflow-context"><WorkflowIcon size={16} aria-hidden="true" />{showProgress && run && <RunCode id={run.id} />}<span className="workflow-run-title" title={showProgress ? run?.title : undefined}>{showProgress ? run?.title ?? 'Sơ đồ mẫu' : 'Pipeline Python'} · {taskCount} nhánh</span></div>
+      <div className="workflow-context"><WorkflowIcon size={16} aria-hidden="true" />{showProgress && run && <RunCode id={run.id} />}<span className="workflow-run-title" title={showProgress ? run?.title : undefined}>{showProgress ? run?.title : 'Sơ đồ pipeline Python'}{taskCount > 0 && ' · ' + taskCount + ' nhánh'}</span></div>
     </div>
     <p className="workflow-note">{run?.mode === 'demo' ? 'Phiên demo: các bước API được mô phỏng, nhãn lấy từ từ khóa.' : 'LLM tách tối đa ba câu hỏi; Jina và SVM phân loại trước khi nghiên cứu.'} Các Agent chạy tối đa hai nhánh cùng lúc.</p>
     <div className="workflow-grid">
@@ -225,8 +225,8 @@ export function Workflow({ run, snapshot }: { run?: ResearchRun; snapshot?: Rese
       <aside className="node-panel" aria-label="Thuộc tính của node">
         <div className="node-picker"><label htmlFor="node-selection">Chi tiết node</label><select id="node-selection" value={selected.id} onChange={(event) => setSelection(event.target.value)}>{nodes.map((node) => <option value={node.id} key={node.id}>{node.title}{node.id.startsWith('search-') ? ` · Agent ${node.id.at(-1)}` : ''}</option>)}</select></div>
         <div className={`node-panel-title kind-${selected.kind}`}><span className="node-icon"><Icon size={19} aria-hidden="true" /></span><div><h2>{selected.title}</h2><small>{labels[selected.kind]} · {selected.detail}{selected.isDemo ? ' · Demo' : ''}</small></div></div>
-        <div className="node-meta">{showProgress && run ? <><StatusLabel status={selected.state.status} />{selected.state.elapsed !== null && selected.state.elapsed > 0 && <span>{formatDuration(selected.state.elapsed)}{selected.id.startsWith('search-') ? ' · thời gian nhánh' : ''}</span>}</> : <span>{showProgress ? 'Sơ đồ minh họa · chưa chọn phiên' : 'Sơ đồ kiến trúc · không có trạng thái thực thi'}</span>}</div>
-        <dl className="node-data"><div><dt>Đầu vào</dt><dd>{selected.in}</dd></div><div><dt>Đầu ra</dt><dd>{selected.out}</dd></div>{selected.topic && <div><dt>Chủ đề</dt><dd>{selected.topic}</dd></div>}</dl>
+        <div className="node-meta">{showProgress && run ? <><StatusLabel status={selected.state.status} />{selected.state.elapsed !== null && selected.state.elapsed > 0 && <span>{formatDuration(selected.state.elapsed)}{selected.id.startsWith('search-') ? ' · thời gian nhánh' : ''}</span>}</> : <span>Sơ đồ kiến trúc · chưa có phiên để theo dõi</span>}</div>
+        <dl className="node-data"><div><dt>Đầu vào</dt><dd>{selected.in}</dd></div><div><dt>Đầu ra</dt><dd>{hasAgentSummary ? <MarkdownContent compact>{selected.out}</MarkdownContent> : selected.out}</dd></div>{selected.topic && <div><dt>Chủ đề</dt><dd>{selected.topic}</dd></div>}</dl>
         {relatedSources.length > 0 && <div className="node-source"><h3>Nguồn đã truy xuất</h3><ul>{relatedSources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.publisher}</a></li>)}</ul></div>}
         {showProgress && selected.id === 'final' && run && snapshot?.status === 'done' && <a className="text-link" href={hrefFor('reports', run.id)}>Đọc báo cáo <ArrowRight size={16} aria-hidden="true" /></a>}
       </aside>

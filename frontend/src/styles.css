@@ -233,9 +233,6 @@ small { font-size: inherit; }
 
 
 .workflow-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 10px; }
-.segmented { display: flex; gap: 3px; padding: 3px; background: var(--surface-soft); border: 1px solid var(--border); border-radius: var(--radius-control); flex-shrink: 0; }
-.segmented button { min-height: 37px; padding-inline: 13px; font-size: 13px; font-weight: 650; color: var(--muted); border-radius: 6px }
-.segmented button[aria-pressed="true"] { color: var(--action-ink); background: var(--surface); outline: 1px solid var(--border); }
 .workflow-context { min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .workflow-run-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .workflow-context .run-code { padding-right: 7px; border-right: 1px solid var(--border); }
@@ -401,6 +398,18 @@ select { min-width: 0; width: 100%; padding: 7px 8px; border: 1px solid var(--bo
 .report-section { margin-top: 26px }
 .report-section h3 { font-family: var(--font-reading); font-size: 25px; font-weight: 600; letter-spacing: -.02em; color: var(--text-primary); scroll-margin-top: 14px }
 .report-section p { margin-top: 8px; max-width: 67ch; font-size: 16px; line-height: 1.75 }
+.markdown-content { max-width: 100%; overflow-wrap: anywhere; }
+.markdown-content h1, .markdown-content h2, .markdown-content h3, .markdown-content h4 { font-size: 1.08em; margin-block: .9em .3em; }
+.markdown-content ul, .markdown-content ol { padding-inline-start: 1.5em; margin-block: .45em; list-style: disc; }
+.markdown-content ol { list-style: decimal; }
+.markdown-content li + li { margin-top: .3em; }
+.markdown-content a { color: var(--action-ink); text-decoration: underline; text-underline-offset: 3px; }
+.markdown-content pre { overflow-x: auto; background: var(--surface-soft); padding: .65em; border-radius: var(--radius-control); }
+.markdown-content table { display: block; overflow-x: auto; margin-block: .6em; }
+.markdown-content th, .markdown-content td { padding: .35em .5em; border: 1px solid var(--border); text-align: start; }
+.markdown-content blockquote { border-inline-start: 1px solid var(--border-control); padding-inline-start: .8em; }
+.markdown-compact { margin-block-start: .6em; font-size: 14px; line-height: 1.65; white-space: normal; }
+.task-details .markdown-compact p { font-size: inherit; }
 .citation { display: inline-grid; place-items: center; min-width: 24px; min-height: 24px; margin-inline-start: 4px; border-radius: 5px; vertical-align: 1px; background: var(--primary-subtle); color: var(--action-ink); font-size: 12px; font-weight: 700 }
 .citation:hover { background: var(--sidebar-hover); }
 .report-references { padding-top: 16px; border-top: 1px solid var(--border); }

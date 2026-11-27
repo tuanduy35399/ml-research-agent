@@ -163,6 +163,7 @@ class LocalTestModel(BaseChatModel):
 def test_live_pipeline_with_mocked_providers(client, monkeypatch):
     monkeypatch.setattr(api, "missing_api_keys", lambda: [])
     monkeypatch.setenv("JINA_API_KEY", "test-key")
+    monkeypatch.setattr(phases, "print", lambda text: text.encode("cp1252"), raising=False)
     model = LocalTestModel()
     monkeypatch.setattr(pipeline, "get_llm", lambda: model)
     monkeypatch.setattr(phases, "get_llm", lambda: model)
@@ -205,3 +206,23 @@ def test_extract_report_uses_tool_content_before_confirmation_message():
         AIMessage(content="Đã lưu báo cáo thành công."),
     ]}
     assert phases.extract_final_report(result) == written
+
+@pytest.mark.parametrize("active_url, expected_key", [
+    ("http://localhost:20128/v1", "project-test-key"),
+    ("https://other.example/v1", "inherited-test-key"),
+])
+def test_llm_uses_key_for_matching_project_endpoint(monkeypatch, tmp_path, active_url, expected_key):
+    from agent_service.src import llm
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("BASE_URL=http://localhost:20128/v1\nOPENAI_API_KEY=project-test-key\n", encoding="utf-8")
+    monkeypatch.setattr(llm.settings, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("BASE_URL", active_url)
+    monkeypatch.setenv("MODEL_NAME", "test-model")
+    monkeypatch.setenv("OPENAI_API_KEY", "inherited-test-key")
+    monkeypatch.setattr(llm, "ChatOpenAI", lambda **kwargs: kwargs)
+    llm.get_llm.cache_clear()
+    try:
+        assert llm.get_llm()["api_key"] == expected_key
+    finally:
+        llm.get_llm.cache_clear()
