@@ -5,6 +5,7 @@ import re
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import numpy as np
 import pytest
 import requests
@@ -13,6 +14,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableLambda
+from openai import APITimeoutError
 from sklearn.metrics import accuracy_score
 
 from agent_service.src import api, ml_service, phases, pipeline, research_service, store
@@ -93,10 +95,14 @@ def test_validation_missing_keys_and_missing_run(client, monkeypatch):
     assert result["predictions"][0]["vector"] == []
 
 
-def test_failed_background_run_is_visible(client, monkeypatch):
+@pytest.mark.parametrize(("error", "message"), [
+    (RuntimeError("Lỗi kiểm thử có chủ đích"), "RuntimeError"),
+    (APITimeoutError(request=httpx.Request("POST", "https://example.org")), "LLM_TIMEOUT_SECONDS"),
+])
+def test_failed_background_run_is_visible(client, monkeypatch, error, message):
     async def fail_demo(query, on_progress):
         on_progress("plan", "running")
-        raise RuntimeError("Lỗi kiểm thử có chủ đích")
+        raise error
 
     monkeypatch.setattr(research_service, "run_demo", fail_demo)
     response = client.post("/api/research", json={"query": "Kiểm tra phiên nghiên cứu gặp lỗi"})
@@ -104,7 +110,8 @@ def test_failed_background_run_is_visible(client, monkeypatch):
     run = client.get(f"/api/research/{run_id}").json()
     assert run["snapshot"]["status"] == "error"
     assert run["snapshot"]["stages"]["plan"]["status"] == "error"
-    assert run["error"] and not client.get("/api/reports").json()
+    assert message in run["error"]
+    assert not client.get("/api/reports").json()
     assert client.get(f"/api/research/{run_id}/report").status_code == 409
 
 

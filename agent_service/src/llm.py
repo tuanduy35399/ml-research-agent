@@ -22,6 +22,6 @@ def get_llm():
         base_url=base_url,
         api_key=api_key,
         temperature=0.5,
-        timeout=90,
-        max_retries=2,
+        timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "180")),
+        max_retries=int(os.getenv("LLM_MAX_RETRIES", "1")),
     )
