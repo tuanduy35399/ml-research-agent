@@ -41,6 +41,7 @@ RESEARCH_MODE=demo
 ML_RESULTS_DIR=ML/ml_results
 ```
 
+`BASE_URL` dành cho nhà cung cấp tương thích OpenAI, có thể để trống nếu dùng OpenAI mặc định. Khi `BASE_URL` đang dùng trùng với `BASE_URL` trong `.env`, backend ưu tiên `OPENAI_API_KEY` của dự án cho endpoint đó. Không đưa key vào frontend. Sau khi điền key, khởi động lại backend, tải lại trang và chọn **API thật** trên giao diện. Có thể đặt `RESEARCH_MODE=live` để mặc định dùng chế độ này.
 `BASE_URL` dành cho nhà cung cấp tương thích OpenAI, có thể để trống nếu dùng OpenAI mặc định. `LLM_TIMEOUT_SECONDS` đặt thời gian chờ mỗi lần gọi model (mặc định 180 giây), còn `LLM_MAX_RETRIES` đặt số lần SDK tự thử lại (mặc định 1). Không đưa key vào frontend. Sau khi điền key, khởi động lại backend, tải lại trang và chọn **API thật** trên giao diện. Có thể đặt `RESEARCH_MODE=live` để mặc định dùng chế độ này.
 
 Luồng thật giữ cách lắp `RunnableLambda` của dự án ban đầu. `prepare_plan` giữ câu hỏi gốc, thêm bản tiếng Anh; Jina và SVM chạy theo batch trước bước nghiên cứu. Nhãn dự đoán chọn hướng dẫn ưu tiên nguồn; Agent vẫn nhận nguyên câu hỏi. `merge_results` gộp tóm tắt và các file ảo cho Research Lead. URL trên giao diện được thu từ phản hồi Tavily. Nội dung web được xem là dữ liệu tham khảo, không phải chỉ dẫn cho Agent.

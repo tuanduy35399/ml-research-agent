@@ -1,11 +1,9 @@
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { ArrowRight, ArrowUpRight, BookOpenText, Check, Clipboard, Download, FileText, Search } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { downloadReport, reportMarkdown } from '../services/reportExport';
 import { hrefFor } from '../state/useRoute';
 import type { ResearchRun } from '../types';
-import { formatDate, PageHeading, RunCode } from './shared';
+import { formatDate, MarkdownContent, PageHeading, RunCode } from './shared';
 
 function goTo(id: string) {
   const target = document.getElementById(id);
@@ -43,7 +41,7 @@ function ReportReader({ run }: { run: ResearchRun }) {
       <div className="report-body">
       {sections.map((section) => <section className="report-section" key={section.id} aria-labelledby={`section-${section.id}`}>
         <h3 id={`section-${section.id}`} tabIndex={-1}>{section.title}</h3>
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{section.paragraphs.join('\n\n')}</ReactMarkdown>
+        <MarkdownContent>{section.paragraphs.join('\n\n')}</MarkdownContent>
         {section.sourceIds.map((id) => {
           const number = report.sources.findIndex((source) => source.id === id) + 1;
           return <button type="button" className="citation" key={id} aria-label={`Xem nguồn ${number}`} onClick={() => goTo(`reference-${id}`)}>{number}</button>;

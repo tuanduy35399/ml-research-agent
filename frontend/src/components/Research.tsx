@@ -5,7 +5,7 @@ import { downloadReport } from '../services/reportExport';
 import { stages } from '../services/researchService';
 import { hrefFor } from '../state/useRoute';
 import type { ResearchRun, ResearchSnapshot } from '../types';
-import { formatDate, RunCode, StatusLabel } from './shared';
+import { formatDate, MarkdownContent, RunCode, StatusLabel } from './shared';
 
 const maxQuery = 1200;
 const suggestionIcons = { network: Network, agent: BrainCircuit, career: BriefcaseBusiness };
@@ -88,7 +88,7 @@ export function ResearchSession({ run, snapshot, retry, retrying }: { run: Resea
           <p>{demo ? 'Báo cáo demo chưa thu thập bằng chứng trên web.' : 'Báo cáo tổng hợp kết quả nghiên cứu và nguồn web từ từng nhánh.'}</p>
         </div>}
         <div className="section-head"><h2 id="tasks-heading">Câu hỏi nghiên cứu</h2>{planReady && <span>{run.tasks.length} câu hỏi</span>}</div>
-        {!planReady ? <div className="empty-inline"><CircleHelp size={19} aria-hidden="true" /><p>Đang lập kế hoạch. Các câu hỏi con sẽ xuất hiện tại đây.</p></div> : <div className="task-list">
+        {!planReady ? <div className="empty-inline"><CircleHelp size={19} aria-hidden="true" /><p>{snapshot.stages.plan.status === 'error' ? 'Chưa có câu hỏi con vì bước lập kế hoạch gặp lỗi.' : 'Đang lập kế hoạch. Các câu hỏi con sẽ xuất hiện tại đây.'}</p></div> : <div className="task-list">
           {run.tasks.map((task, index) => {
             const { agent, search } = snapshot.tasks[task.id];
             const sources = search.status === 'done' ? run.report.sources.filter((source) => task.sourceIds.includes(source.id)) : [];
@@ -101,7 +101,7 @@ export function ResearchSession({ run, snapshot, retry, retrying }: { run: Resea
               <div className="task-details">
                 <p>{task.role}</p>
                 <div className="task-meta">Tìm kiếm Tavily {demo ? "(demo, không gọi API)" : ""} <StatusLabel status={search.status} compact /></div>
-                {agent.status === 'done' && <p>{task.summary}</p>}
+                {agent.status === 'done' && task.summary && <MarkdownContent compact>{task.summary}</MarkdownContent>}
                 {search.status === 'error' && <p>Nhánh nghiên cứu gặp lỗi. Dùng nút Chạy lại để thử lại phiên.</p>}
                 {sources.length > 0 && <div className="task-sources">
                   <strong id={`sources-${task.id}`}>Nguồn đã truy xuất</strong>

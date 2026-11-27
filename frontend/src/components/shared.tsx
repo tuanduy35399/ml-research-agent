@@ -1,6 +1,14 @@
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { AlertCircle, Check, Circle, LoaderCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Status } from '../types';
+
+export function MarkdownContent({ children, compact = false }: { children: string; compact?: boolean }) {
+  return <div className={compact ? 'markdown-content markdown-compact' : 'markdown-content'}>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{children}</ReactMarkdown>
+  </div>;
+}
 
 export const statusLabels = { waiting: 'Đang chờ', running: 'Đang xử lý', done: 'Hoàn thành', error: 'Có lỗi' };
 const statusIcons = { waiting: Circle, running: LoaderCircle, done: Check, error: AlertCircle };
