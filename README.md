@@ -46,6 +46,10 @@
 - **Phân loại:** Jina Embeddings v5 Text Small và SVM của scikit-learn.
 - **Lưu phiên:** JSON cục bộ; báo cáo xuất Markdown.
 
+## Sơ đồ mô tả giai đoạn huấn luyện mô hình và kiến trúc hệ thống multi-agent
+
+![Sơ đồ mô tả giai đoạn huấn luyện mô hình và kiến trúc hệ thống multi-agent](docs/images/architecture_chart.png)
+
 ## Cài đặt và cấu hình
 
 Yêu cầu Python **3.12**, Node.js **22.12 trở lên** và `uv`.
