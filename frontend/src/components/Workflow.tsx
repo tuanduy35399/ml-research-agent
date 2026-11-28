@@ -265,7 +265,7 @@ export function Workflow({ run, onStop }: { run?: ResearchRun; onStop: (id: stri
       <div className="trace-run-header">
         <div className="trace-run-caption">
           <p title={run.query}>{run.query}</p>
-          <div className="trace-run-meta"><RunCode id={run.id} /><span>{run.mode === 'live' ? 'API thật' : 'Demo'}</span></div>
+          <div className="trace-run-meta"><RunCode id={run.id} /><span>Nghiên cứu web</span></div>
         </div>
         <SessionStopButton run={run} onStop={onStop} />
       </div>

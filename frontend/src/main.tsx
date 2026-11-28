@@ -8,12 +8,12 @@ import { SessionDialog, SessionHistory, type SessionAction } from './components/
 import { Workflow } from './components/Workflow';
 import { hrefFor, useRoute } from './state/useRoute';
 import { useWorkspace } from './state/useWorkspace';
-import { isActive, type RunMode } from './types';
+import { isActive } from './types';
 import './styles.css';
 
 function App() {
   const { page, runId } = useRoute();
-  const { runs, health, mode, setMode, loading, starting, error, start, stop, rename, remove } = useWorkspace();
+  const { runs, health, loading, starting, error, start, stop, rename, remove } = useWorkspace();
   const [composerKey, setComposerKey] = useState(0);
   const [sessionAction, setSessionAction] = useState<SessionAction | null>(null);
   const run = runs.find((item) => item.id === runId);
@@ -27,9 +27,9 @@ function App() {
     requestAnimationFrame(() => document.getElementById('research-query')?.focus());
   }
 
-  async function startRun(query: string, selectedMode?: RunMode) {
+  async function startRun(query: string) {
     const from = window.location.hash;
-    const created = await start(query, selectedMode);
+    const created = await start(query);
     if (!created || window.location.hash !== from) return;
     window.location.hash = hrefFor('research', created.id);
     requestAnimationFrame(() => document.getElementById('main-content')?.focus());
@@ -47,12 +47,12 @@ function App() {
     }
   }
 
-  return <><AppShell page={page} run={activeRun} recent={runs} onNew={newResearch} onSessionAction={setSessionAction} mode={mode} onModeChange={setMode} health={health}>
+  return <><AppShell page={page} run={activeRun} recent={runs} onNew={newResearch} onSessionAction={setSessionAction} ready={health?.ready ?? false} missingKeys={health?.missingKeys ?? []}>
     {error && <div className="notice notice-error app-notice" role="alert">{error}</div>}
     {loading && <p className="page-width page-standard" role="status">Đang kết nối backend…</p>}
-    {!loading && page === 'research' && (run && snapshot ? <ResearchSession key={run.id} run={run} snapshot={snapshot} retry={() => startRun(run.query, run.mode)} retrying={starting} onStop={requestStop} /> : <ResearchComposer key={composerKey} onStart={startRun} busy={starting} unavailable={!!runId && !run} />)}
+    {!loading && page === 'research' && (run && snapshot ? <ResearchSession key={run.id} run={run} snapshot={snapshot} retry={() => startRun(run.query)} retrying={starting} onStop={requestStop} /> : <ResearchComposer key={composerKey} onStart={startRun} busy={starting} unavailable={!!runId && !run} />)}
     {!loading && page === 'workflow' && <Workflow key={activeRun?.id ?? 'overview'} run={activeRun} onStop={requestStop} />}
-    {!loading && page === 'ml' && <MLDashboard mode={mode} />}
+    {!loading && page === 'ml' && <MLDashboard />}
     {!loading && page === 'reports' && <Reports reports={reports} runId={runId} />}
     {!loading && page === 'history' && <SessionHistory runs={runs} onAction={setSessionAction} />}
   </AppShell>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { researchService } from '../services/researchService';
-import { isActive, type Health, type ResearchRun, type RunMode } from '../types';
+import { isActive, type Health, type ResearchRun } from '../types';
 
 function mergeRuns(current: ResearchRun[], updates: ResearchRun[], deleted: Set<string>) {
   const merged = new Map(current.map((run) => [run.id, run]));
@@ -15,14 +15,13 @@ function mergeRuns(current: ResearchRun[], updates: ResearchRun[], deleted: Set<
 export function useWorkspace() {
   const [runs, setRuns] = useState<ResearchRun[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
-  const [mode, setMode] = useState<RunMode>('demo');
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const [startError, setStartError] = useState('');
   const posting = useRef(false);
   const deleted = useRef(new Set<string>());
-  const pending = useRef<{ query: string; mode: RunMode; id?: string }>(null);
+  const pending = useRef<{ query: string; id?: string }>(null);
   const running = runs.some((run) => isActive(run.snapshot.status));
 
   useEffect(() => {
@@ -33,7 +32,6 @@ export function useWorkspace() {
         .then(([status, history]) => {
           if (!active) return;
           setHealth(status);
-          setMode(status.defaultMode);
           setRuns(history);
           setConnectionError('');
         })
@@ -71,20 +69,20 @@ export function useWorkspace() {
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [running]);
 
-  async function start(query: string, selectedMode: RunMode = mode) {
+  async function start(query: string) {
     if (posting.current) return null;
     if (!health) {
       setConnectionError('Chưa kết nối được backend. Ứng dụng sẽ thử lại.');
       return null;
     }
     posting.current = true;
-    if (pending.current?.query !== query || pending.current.mode !== selectedMode) {
-      pending.current = { query, mode: selectedMode, id: crypto.randomUUID?.() };
+    if (pending.current?.query !== query) {
+      pending.current = { query, id: crypto.randomUUID?.() };
     }
     setStarting(true);
     setStartError('');
     try {
-      const run = await researchService.start(query, selectedMode, pending.current.id);
+      const run = await researchService.start(query, pending.current.id);
       pending.current = null;
       setRuns((current) => mergeRuns(current, [run], deleted.current));
       return run;
@@ -141,5 +139,5 @@ export function useWorkspace() {
     }
   }
 
-  return { runs, health, mode, setMode, loading, starting, error: startError || connectionError, start, stop, rename, remove };
+  return { runs, health, loading, starting, error: startError || connectionError, start, stop, rename, remove };
 }

@@ -84,7 +84,7 @@ export function SessionHistory({ runs, onAction }: { runs: ResearchRun[]; onActi
       </div>
       {visible.length ? <ul className="history-list">{visible.map((run) => <li key={run.id}>
         <input type="checkbox" aria-label={`Chọn phiên ${run.title}`} checked={activeSelection.includes(run.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, run.id] : current.filter((id) => id !== run.id))} />
-        <a href={hrefFor('research', run.id)}><strong title={run.title}>{sessionTitle(run)}</strong><small>{formatDate(run.startedAt)} · {run.mode === 'demo' ? 'Demo' : 'API thật'}</small></a>
+        <a href={hrefFor('research', run.id)}><strong title={run.title}>{sessionTitle(run)}</strong><small>{formatDate(run.startedAt)} · Nghiên cứu web</small></a>
         <StatusLabel status={run.snapshot.status} compact />
         <SessionOptions run={run} onAction={onAction} />
       </li>)}</ul> : <p className="notice" role="status">Không có phiên nào khớp từ khóa.</p>}
@@ -101,7 +101,7 @@ export function SessionDialog({ action, runs, onClose, onConfirm }: { action: Se
   const [busy, setBusy] = useState(false);
   const running = runs.filter((run) => action.ids.includes(run.id) && isActive(run.snapshot.status));
   const activeCount = running.length;
-  const providerNotice = running.some((run) => run.mode === 'live') ? ' Lời gọi API đã gửi có thể vẫn hoàn tất và phát sinh chi phí.' : '';
+  const providerNotice = running.length ? ' Lời gọi API đã gửi có thể vẫn hoàn tất và phát sinh chi phí.' : '';
   const rename = action.kind === 'rename';
   const stopping = action.kind === 'stop';
   const heading = rename ? 'Đổi tên phiên' : stopping ? 'Dừng nghiên cứu?' : action.all ? 'Xóa toàn bộ lịch sử?' : `Xóa ${action.ids.length === 1 ? 'phiên này' : `${action.ids.length} phiên`}?`;

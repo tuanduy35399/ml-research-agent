@@ -60,10 +60,7 @@ export function ResearchComposer({ onStart, unavailable, busy }: { onStart: (que
 }
 
 const stageIcons = [ListTree, Network, ChartNoAxesColumnIncreasing, Search, FileText];
-const demoStageDetails = { embedding: 'Chỉ dùng Jina ở chế độ API thật', classify: 'Gán nhãn demo bằng từ khóa' };
-
 export function ResearchSession({ run, snapshot, retry, retrying, onStop }: { run: ResearchRun; snapshot: ResearchSnapshot; retry: () => Promise<void>; retrying: boolean; onStop: (id: string) => void }) {
-  const demo = run.mode === 'demo';
   const planReady = snapshot.stages.plan.status === 'done';
   const topicsReady = snapshot.stages.classify.status === 'done';
   const reportReady = snapshot.status === 'done';
@@ -74,7 +71,7 @@ export function ResearchSession({ run, snapshot, retry, retrying, onStop }: { ru
 
   return <div className="page-width page-standard research-session" data-status={snapshot.status}>
     <header className="session-header">
-      <div className="run-meta"><StatusLabel status={snapshot.status} /><span>{formatDate(run.startedAt)}</span><RunCode id={run.id} /><span>{demo ? 'Demo · không gọi API' : 'API thật'}</span></div>
+      <div className="run-meta"><StatusLabel status={snapshot.status} /><span>{formatDate(run.startedAt)}</span><RunCode id={run.id} /><span>Nghiên cứu web</span></div>
       <h1>{title}</h1>
       {title !== run.query && <details className="original-question"><summary>Câu hỏi ban đầu</summary><p>{run.query}</p></details>}
       <div className="actions">
@@ -93,7 +90,7 @@ export function ResearchSession({ run, snapshot, retry, retrying, onStop }: { ru
         {reportReady && <div className="session-summary">
           <h2>Kết quả phiên</h2>
           <p>{run.tasks.length} nhánh hoàn thành · {run.report.sources.length} nguồn đã truy xuất</p>
-          <p>{demo ? 'Báo cáo demo chưa thu thập bằng chứng trên web.' : 'Báo cáo tổng hợp kết quả nghiên cứu và nguồn web từ từng nhánh.'}</p>
+          <p>Báo cáo tổng hợp kết quả nghiên cứu và nguồn web từ từng nhánh.</p>
         </div>}
         <div className="section-head"><h2 id="tasks-heading">Câu hỏi nghiên cứu</h2>{planReady && <span>{run.tasks.length} câu hỏi</span>}</div>
         {!planReady ? <div className="empty-inline"><CircleHelp size={19} aria-hidden="true" /><p>{canRetry ? 'Chưa có câu hỏi con cho phiên này.' : 'Các câu hỏi con sẽ xuất hiện sau khi lập kế hoạch.'}</p></div> : <div className="task-list">
@@ -103,12 +100,12 @@ export function ResearchSession({ run, snapshot, retry, retrying, onStop }: { ru
             return <details className="task-row" key={task.id}>
               <summary>
                 <span className="task-index">{index + 1}</span>
-                <span><strong className="task-question">{task.question}</strong><span className="task-meta">Agent {index + 1}{topicsReady && <span className="tag">{task.topic} · {demo ? "Nhãn demo" : "Nhãn SVM"}</span>}</span></span>
+                <span><strong className="task-question">{task.question}</strong><span className="task-meta">Agent {index + 1}{topicsReady && <span className="tag">{task.topic} · Nhãn SVM</span>}</span></span>
                 <StatusLabel status={agent.status} compact /><ChevronDown className="task-chevron" size={17} aria-hidden="true" />
               </summary>
               <div className="task-details">
                 <p>{task.role}</p>
-                <div className="task-meta">Tìm kiếm Tavily {demo ? <StatusLabel status="skipped" compact /> : search.calls ? <StatusLabel status={search.status} compact /> : '· Phiên cũ chưa ghi trạng thái riêng'}</div>
+                <div className="task-meta">Tìm kiếm Tavily {search.calls ? <StatusLabel status={search.status} compact /> : '· Phiên cũ chưa ghi trạng thái riêng'}</div>
                 {agent.status === 'done' && task.summary && <MarkdownContent compact>{task.summary}</MarkdownContent>}
                 {agent.status === 'error' && <p>{agent.error ?? 'Nhánh nghiên cứu gặp lỗi.'}</p>}
                 {sources.length > 0 && <div className="task-sources">
@@ -128,7 +125,7 @@ export function ResearchSession({ run, snapshot, retry, retrying, onStop }: { ru
           const Icon = stageIcons[index];
           const state = snapshot.stages[stage.id];
           return <li key={stage.id} aria-current={snapshot.activeStage === stage.id ? 'step' : undefined} className={state.status === 'running' ? 'stage-current' : ''}>
-            <Icon size={17} aria-hidden="true" /><div><strong>{stage.title}</strong><small>{demo && (stage.id === 'embedding' || stage.id === 'classify') ? demoStageDetails[stage.id] : stage.detail}</small><StatusLabel compact status={state.status} /></div>
+            <Icon size={17} aria-hidden="true" /><div><strong>{stage.title}</strong><small>{stage.detail}</small><StatusLabel compact status={state.status} /></div>
           </li>;
         })}</ol>
       </aside>

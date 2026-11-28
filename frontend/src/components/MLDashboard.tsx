@@ -2,7 +2,7 @@ import { ArrowRight, ChartNoAxesColumnIncreasing, Database, FlaskConical, Functi
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { trainingStages } from '../data/mlExamples';
 import { mlService } from '../services/mlService';
-import type { MLOverview, PredictionResult, RunMode } from '../types';
+import type { MLOverview, PredictionResult } from '../types';
 import { PageHeading } from './shared';
 
 const sample = 'How can AI help teachers design lessons?';
@@ -34,7 +34,7 @@ function TrainingPipeline() {
   </section>;
 }
 
-export function MLDashboard({ mode }: { mode: RunMode }) {
+export function MLDashboard() {
   const [overview, setOverview] = useState<MLOverview | null>(null);
   const [error, setError] = useState('');
   const [model, setModel] = useState('SVM');
@@ -53,13 +53,6 @@ export function MLDashboard({ mode }: { mode: RunMode }) {
     return () => { active = false; };
   }, []);
 
-  useEffect(() => {
-    setPrediction(null);
-    setPredictionError('');
-    setPredicting(false);
-    return () => pending.current?.abort();
-  }, [mode]);
-
   async function requestPrediction(saved: boolean) {
     pending.current?.abort();
     const request = new AbortController();
@@ -68,7 +61,7 @@ export function MLDashboard({ mode }: { mode: RunMode }) {
     setPredictionError('');
     setPrediction(null);
     try {
-      const result = saved ? await mlService.sample(request.signal) : await mlService.predict(query.trim(), mode, request.signal);
+      const result = saved ? await mlService.sample(request.signal) : await mlService.predict(query.trim(), request.signal);
       if (request.signal.aborted) return;
       if (saved) setQuery(result.predictions[0].question);
       setPrediction(result);
@@ -148,7 +141,7 @@ export function MLDashboard({ mode }: { mode: RunMode }) {
       </section>
       <section className="ml-section prediction-section" aria-labelledby="prediction-title">
         <div className="ml-section-heading"><FunctionSquare size={19} /><h2 id="prediction-title">Prediction Playground</h2></div>
-        <p className="section-detail">{mode === 'demo' ? 'Demo phân loại bằng từ khóa. Dùng mẫu đã embedding để kiểm tra SVM thật mà không cần key.' : 'Jina tạo vector rồi SVM chọn một trong ' + distribution.length + ' nhãn, kể cả khi câu hỏi ngoài phạm vi. Nên nhập tiếng Anh như dữ liệu train.'}</p>
+        <p className="section-detail">Jina tạo vector rồi SVM chọn một trong {distribution.length} nhãn. Nên nhập tiếng Anh như dữ liệu train.</p>
         <form onSubmit={predict}>
           <label htmlFor="prediction-query">Câu hỏi</label>
           <textarea id="prediction-query" value={query} maxLength={1200} disabled={predicting} placeholder="Nhập câu hỏi cần phân loại…" onChange={(event) => { setQuery(event.target.value); setPredictionError(''); setPrediction(null); }} />
@@ -157,11 +150,10 @@ export function MLDashboard({ mode }: { mode: RunMode }) {
         <button className="button button-secondary saved-sample-button" onClick={() => requestPrediction(true)} disabled={predicting}>Thử SVM với mẫu đã embedding</button>
         {predictionError && <p className="form-error" role="alert">{predictionError}</p>}
         {result && <div className="prediction-result" role="status">
-          <div><strong>{prediction?.mode === 'demo' ? 'Nhãn demo từ khóa' : 'Nhãn dự đoán SVM'}</strong><span className="tag">{result.topic}</span></div>
+          <div><strong>Nhãn dự đoán SVM</strong><span className="tag">{result.topic}</span></div>
           {result.actual_topic && <p>Nhãn thật của mẫu: {result.actual_topic}</p>}
           {result.vector.length > 0 && <Vector values={result.vector} />}
           <p><strong>Ưu tiên nguồn:</strong> {result.search_policy}</p>
-          {prediction?.mode === 'demo' && <p>Không tạo vector hoặc gọi mô hình trong chế độ demo từ khóa.</p>}
         </div>}
       </section>
     </div>

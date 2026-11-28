@@ -1,6 +1,5 @@
 export type Status = 'waiting' | 'running' | 'done' | 'error' | 'skipped' | 'cancelling' | 'cancelled';
 export type StageId = 'plan' | 'embedding' | 'classify' | 'agents' | 'report';
-export type RunMode = 'demo' | 'live';
 
 export function isActive(status: Status) {
   return status === 'waiting' || status === 'running' || status === 'cancelling';
@@ -8,8 +7,7 @@ export function isActive(status: Status) {
 
 export interface Health {
   status: string;
-  defaultMode: RunMode;
-  liveReady: boolean;
+  ready: boolean;
   missingKeys: string[];
   modelReady: boolean;
 }
@@ -85,7 +83,6 @@ export interface ResearchRun {
   query: string;
   title: string;
   startedAt: number;
-  mode: RunMode;
   tasks: ResearchTask[];
   report: ResearchReport;
   markdown: string;
@@ -116,7 +113,7 @@ export interface MLOverview {
 }
 
 export interface PredictionResult {
-  mode: RunMode | 'saved_sample';
+  mode: 'saved_sample' | 'live';
   model: string | null;
   predictions: {
     question: string;

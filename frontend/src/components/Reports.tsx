@@ -40,7 +40,7 @@ function ReportReader({ run }: { run: ResearchRun }) {
 
   return <div className="report-reader">
     <div className="reader-actions">
-      <span className="reader-provenance"><FileText size={16} aria-hidden="true" />{run.mode === "demo" ? "Báo cáo demo" : "Báo cáo từ nghiên cứu web"}</span>
+      <span className="reader-provenance"><FileText size={16} aria-hidden="true" />Báo cáo từ nghiên cứu web</span>
       <div className="actions"><button className="button button-secondary" onClick={copy}>{copyStatus === 'done' ? <Check size={16} aria-hidden="true" /> : <Clipboard size={16} aria-hidden="true" />}{copyStatus === 'done' ? 'Đã sao chép' : 'Sao chép'}</button><button className="button button-primary" onClick={() => downloadReport(run)}><Download size={16} aria-hidden="true" />Tải Markdown</button></div>
     </div>
     <span className="sr-only" role="status">{copyStatus === 'done' ? 'Đã sao chép báo cáo Markdown.' : ''}</span>
@@ -67,7 +67,7 @@ function ReportReader({ run }: { run: ResearchRun }) {
         </section>;
       })}
       <section className="report-section report-references" aria-labelledby="report-references"><h3 id="report-references" tabIndex={-1}>Nguồn tham khảo</h3>
-        {sources.length ? <ol>{sources.map((source) => <li key={source.id} id={`reference-${source.id}`} value={source.number} tabIndex={-1}><a href={source.url} target="_blank" rel="noreferrer"><div><strong>{source.publisher}</strong><span>{source.title}</span></div><ArrowUpRight size={16} aria-hidden="true" /></a></li>)}</ol> : <p>{run.mode === 'demo' ? 'Phiên demo bỏ qua truy xuất nguồn web.' : 'Báo cáo chưa có trích dẫn khớp với nguồn đã thu thập. Xem các URL thu được trong phiên nghiên cứu.'}</p>}
+        {sources.length ? <ol>{sources.map((source) => <li key={source.id} id={`reference-${source.id}`} value={source.number} tabIndex={-1}><a href={source.url} target="_blank" rel="noreferrer"><div><strong>{source.publisher}</strong><span>{source.title}</span></div><ArrowUpRight size={16} aria-hidden="true" /></a></li>)}</ol> : <p>Báo cáo chưa có trích dẫn khớp với nguồn đã thu thập. Xem các URL thu được trong phiên nghiên cứu.</p>}
       </section>
       <a className="text-link" href={hrefFor('research', run.id)}>Xem phiên nghiên cứu <ArrowRight size={16} aria-hidden="true" /></a>
       </div>

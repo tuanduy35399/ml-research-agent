@@ -1,5 +1,5 @@
 import { apiRequest } from './api';
-import type { Health, ResearchRun, StageId, RunMode } from '../types';
+import type { Health, ResearchRun, StageId } from '../types';
 
 export const stages: { id: StageId; title: string; detail: string }[] = [
   { id: 'plan', title: 'Phân tích yêu cầu', detail: 'Lập kế hoạch và tách câu hỏi' },
@@ -17,12 +17,12 @@ export const researchService = {
     const timeout = AbortSignal.timeout(15000);
     return apiRequest<ResearchRun[]>('/api/research', { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   },
-  start(query: string, mode: RunMode, requestId?: string) {
+  start(query: string, requestId?: string) {
     return apiRequest<ResearchRun>('/api/research', {
       method: 'POST',
       signal: AbortSignal.timeout(15000),
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, mode, requestId }),
+      body: JSON.stringify({ query, requestId }),
     });
   },
   get(id: string) {

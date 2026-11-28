@@ -6,6 +6,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from uuid import uuid4
+from types import SimpleNamespace
 
 import httpx
 import numpy as np
@@ -33,6 +34,14 @@ def isolated_files(monkeypatch, tmp_path):
     monkeypatch.setenv("LANGSMITH_TRACING", "false")
     monkeypatch.delenv("JINA_API_KEY", raising=False)
     monkeypatch.delenv("JINA_AI_API_TOKEN", raising=False)
+    monkeypatch.setattr(api, "missing_api_keys", lambda: [])
+    monkeypatch.setattr(api, "require_model", lambda: None)
+
+    class LocalPipeline:
+        async def ainvoke(self, query, config):
+            return f"# Báo cáo kiểm thử\n\nNội dung cho câu hỏi: {query}"
+
+    monkeypatch.setattr(research_service, "build_research_pipeline", lambda *args, **kwargs: LocalPipeline())
 
 
 @pytest.fixture
@@ -59,21 +68,15 @@ def test_real_colab_results_and_saved_prediction(client):
     assert client.get("/api/ml/confusion-matrix.png").headers["content-type"] == "image/png"
 
 
-def test_demo_end_to_end_and_persistent_report(client):
+def test_research_uses_single_api_pipeline_and_persists_report(client):
     response = client.post("/api/research", json={
-        "query": "Phân tích tác động AI đối với giáo dục, y tế và kinh tế.", "mode": "demo",
+        "query": "Phân tích tác động AI đối với giáo dục, y tế và kinh tế.",
     })
     assert response.status_code == 202
     run_id = response.json()["id"]
     run = client.get(f"/api/research/{run_id}").json()
     assert run["snapshot"]["status"] == "done"
-    assert run["snapshot"]["stages"]["embedding"]["status"] == "skipped"
-    assert all(step["status"] == "done" for name, step in run["snapshot"]["stages"].items() if name != "embedding")
-    assert all(task["search"]["status"] == "skipped" for task in run["snapshot"]["tasks"].values())
-    assert [task["topic"] for task in run["tasks"]] == ["Education & Reference", "Health", "Business & Finance"]
-    assert run["report"]["sources"] == []
-    assert "demo" in run["markdown"].lower()
-    assert len(client.get("/api/reports").json()) == 1
+    assert "mode" not in run
     download = client.get(f"/api/research/{run_id}/report")
     assert download.status_code == 200
     assert download.text == run["markdown"]
@@ -84,17 +87,20 @@ def test_demo_end_to_end_and_persistent_report(client):
 def test_validation_missing_keys_and_missing_run(client, monkeypatch):
     assert client.post("/api/research", json={"query": "       "}).status_code == 422
     assert client.post("/api/research", json={"query": "x" * 1201}).status_code == 422
-    assert client.post("/api/research", json={"query": "Một câu hỏi hợp lệ", "mode": "invalid"}).status_code == 422
+    assert client.post("/api/research", json={"query": "Một câu hỏi hợp lệ", "mode": "demo"}).status_code == 422
     monkeypatch.setattr(api, "missing_api_keys", lambda: ["JINA_API_KEY"])
-    response = client.post("/api/research", json={"query": "Một câu hỏi hợp lệ", "mode": "live"})
+    response = client.post("/api/research", json={"query": "Một câu hỏi hợp lệ"})
     assert response.status_code == 503 and "JINA_API_KEY" in response.json()["detail"]
     assert client.get(f"/api/research/{uuid4()}").status_code == 404
     assert client.get("/api/research/not-a-uuid").status_code == 422
     assert client.post("/api/ml/predict", json={"questions": ["   "]}).status_code == 422
-    assert client.post("/api/ml/predict", json={"questions": ["Question"], "mode": "live"}).status_code == 503
-    result = client.post("/api/ml/predict", json={"questions": ["How can teachers improve education?"], "mode": "demo"}).json()
-    assert result["mode"] == "demo" and result["model"] is None
-    assert result["predictions"][0]["vector"] == []
+    assert client.post("/api/ml/predict", json={"questions": ["Question"], "mode": "demo"}).status_code == 422
+
+    def missing_model():
+        raise api.HTTPException(503, "Chưa có model")
+
+    monkeypatch.setattr(api, "require_model", missing_model)
+    assert client.post("/api/ml/predict", json={"questions": ["Question"]}).status_code == 503
 
 
 @pytest.mark.parametrize(("error", "message"), [
@@ -102,11 +108,15 @@ def test_validation_missing_keys_and_missing_run(client, monkeypatch):
     (APITimeoutError(request=httpx.Request("POST", "https://example.org")), "LLM_TIMEOUT_SECONDS"),
 ])
 def test_failed_background_run_is_visible(client, monkeypatch, error, message):
-    async def fail_demo(query, on_progress):
-        on_progress("plan", "running")
-        raise error
+    class FailedPipeline:
+        def __init__(self, on_progress):
+            self.on_progress = on_progress
 
-    monkeypatch.setattr(research_service, "run_demo", fail_demo)
+        async def ainvoke(self, query, config):
+            self.on_progress("plan", "running")
+            raise error
+
+    monkeypatch.setattr(research_service, "build_research_pipeline", lambda on_progress, **kwargs: FailedPipeline(on_progress))
     response = client.post("/api/research", json={"query": "Kiểm tra phiên nghiên cứu gặp lỗi"})
     run_id = response.json()["id"]
     run = client.get(f"/api/research/{run_id}").json()
@@ -118,7 +128,7 @@ def test_failed_background_run_is_visible(client, monkeypatch, error, message):
 
 
 def test_server_restart_does_not_leave_run_processing_forever():
-    run = store.create_run("Một phiên đang chạy trước khi server tắt", "demo")
+    run = store.create_run("Một phiên đang chạy trước khi server tắt")
     with TestClient(api.app) as client:
         restored = client.get(f"/api/research/{run['id']}").json()
         assert restored["snapshot"]["status"] == "error"
@@ -126,7 +136,7 @@ def test_server_restart_does_not_leave_run_processing_forever():
 
 
 def test_legacy_task_normalizes_text_blocks_without_inventing_search_calls(client):
-    run = store.create_run("Phiên cũ đã lưu kết quả dưới dạng text block", "live")
+    run = store.create_run("Phiên cũ đã lưu kết quả dưới dạng text block")
     run["snapshot"].pop("revision")
     run["tasks"].append({"id": "a", "summary": [{"type": "text", "text": "Kết quả cũ."}]})
     run["snapshot"]["tasks"]["a"] = {"agent": {"status": "done"}, "search": {"status": "done"}}
@@ -150,26 +160,31 @@ def test_running_session_can_be_stopped_and_keeps_finished_work(client, monkeypa
     finish = Event()
     late_events = []
 
-    async def wait_for_stop(query, emit):
-        first = {"agent_id": "a", "sub_query": "Đã xong", "english_query": "Finished", "role": "Agent"}
-        pending = {**first, "agent_id": "b"}
-        waiting = {**first, "agent_id": "c"}
-        emit("plan", "running")
-        emit("plan", "done", [first, pending, waiting])
-        emit("agents", "running")
-        emit("task", "running", first)
-        emit("task", "done", {**first, "summary": "Giữ kết quả này"})
-        emit("task", "running", pending)
-        emit("search", "running", {**pending, "call_id": 1})
-        started.set()
-        try:
-            await asyncio.sleep(30)
-        except asyncio.CancelledError:
-            late_events.append(lambda: emit("task", "running", waiting))
-            await asyncio.to_thread(finish.wait, 5)
-            return "# Báo cáo đến muộn"
+    class WaitingPipeline:
+        def __init__(self, emit):
+            self.emit = emit
 
-    monkeypatch.setattr(research_service, "run_demo", wait_for_stop)
+        async def ainvoke(self, query, config):
+            emit = self.emit
+            first = {"agent_id": "a", "sub_query": "Đã xong", "english_query": "Finished", "role": "Agent"}
+            pending = {**first, "agent_id": "b"}
+            waiting = {**first, "agent_id": "c"}
+            emit("plan", "running")
+            emit("plan", "done", [first, pending, waiting])
+            emit("agents", "running")
+            emit("task", "running", first)
+            emit("task", "done", {**first, "summary": "Giữ kết quả này"})
+            emit("task", "running", pending)
+            emit("search", "running", {**pending, "call_id": 1})
+            started.set()
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                late_events.append(lambda: emit("task", "running", waiting))
+                await asyncio.to_thread(finish.wait, 5)
+                return "# Báo cáo đến muộn"
+
+    monkeypatch.setattr(research_service, "build_research_pipeline", lambda on_progress, **kwargs: WaitingPipeline(on_progress))
     run_id = str(uuid4())
     query = "Câu hỏi thử dừng giữa các nhánh"
     with ThreadPoolExecutor() as executor:
@@ -238,7 +253,7 @@ def test_session_management_preserves_unselected_runs_and_tracked_files(client, 
 
 
 def test_server_restart_finalizes_interrupted_cancellation():
-    run = store.create_run("Đã yêu cầu dừng trước khi server tắt", "demo")
+    run = store.create_run("Đã yêu cầu dừng trước khi server tắt")
     run["snapshot"].update({"status": "cancelling", "cancelRequestedAt": run["startedAt"]})
     store.save_run(run)
     with TestClient(api.app) as client:
@@ -340,10 +355,11 @@ def test_live_pipeline_with_mocked_providers(client, monkeypatch):
         return response
 
     monkeypatch.setattr(requests, "post", jina_response)
-    response = client.post("/api/research", json={"query": "Nghiên cứu về pin và lợi ích của tái chế pin", "mode": "live"})
+    monkeypatch.setattr(research_service, "build_research_pipeline", pipeline.build_research_pipeline)
+    response = client.post("/api/research", json={"query": "Nghiên cứu về pin và lợi ích của tái chế pin"})
     run = client.get(f"/api/research/{response.json()['id']}").json()
     assert run["snapshot"]["status"] == "done", run["error"]
-    assert run["mode"] == "live" and len(run["tasks"]) == 2
+    assert len(run["tasks"]) == 2
     assert len(payloads) == 1 and payloads[0]["task"] == "classification"
     assert len(tavily_payloads) == 1
     assert payloads[0]["input"] == ["Why do batteries degrade?", "What are the economic benefits of battery recycling?"]
@@ -362,7 +378,7 @@ def test_live_pipeline_with_mocked_providers(client, monkeypatch):
 
 
 def test_search_events_distinguish_calls_and_stop_at_terminal_snapshot():
-    run = store.create_run("Câu hỏi kiểm tra trạng thái tìm kiếm", "live")
+    run = store.create_run("Câu hỏi kiểm tra trạng thái tìm kiếm")
     emit = research_service.progress_callback(run)
     task = {"agent_id": "a", "sub_query": "Một câu hỏi", "english_query": "One question", "role": "Agent"}
     emit("plan", "running")

@@ -45,15 +45,18 @@ def list_runs():
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     with write_lock:
         runs = [read_run(path) for path in RUNS_DIR.glob("*.json")]
+    # Ẩn các phiên demo cũ khỏi giao diện, vẫn giữ file để tránh xóa dữ liệu người dùng.
+    runs = [run for run in runs if run.get("mode") != "demo"]
     return sorted(runs, key=lambda run: run["startedAt"], reverse=True)
 
 
 def get_run(run_id):
     with write_lock:
         try:
-            return read_run(run_path(run_id))
+            run = read_run(run_path(run_id))
         except FileNotFoundError:
             return None
+        return None if run.get("mode") == "demo" else run
 
 
 def was_deleted(run_id):
@@ -71,7 +74,7 @@ def delete_run(run_id, reports_dir):
     path.unlink()
 
 
-def create_run(query, mode, run_id=None):
+def create_run(query, run_id=None):
     title = " ".join(query.split())
     if len(title) > 76:
         prefix = title[:75]
@@ -79,7 +82,7 @@ def create_run(query, mode, run_id=None):
         title = (prefix[:space] if space > 52 else prefix) + "…"
     run = {
         "id": str(run_id or uuid4()), "query": query, "title": title,
-        "startedAt": int(time.time() * 1000), "mode": mode,
+        "startedAt": int(time.time() * 1000),
         "tasks": [], "report": {"title": title, "sections": [], "sources": []},
         "markdown": "", "error": None,
         "snapshot": {

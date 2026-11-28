@@ -1,15 +1,15 @@
 import { apiRequest } from './api';
-import type { MLOverview, PredictionResult, RunMode } from '../types';
+import type { MLOverview, PredictionResult } from '../types';
 
 export const mlService = {
   overview() {
     return apiRequest<MLOverview>('/api/ml/overview', { signal: AbortSignal.timeout(15000) });
   },
-  predict(question: string, mode: RunMode, signal: AbortSignal) {
+  predict(question: string, signal: AbortSignal) {
     return apiRequest<PredictionResult>('/api/ml/predict', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ questions: [question], mode }),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(mode === 'live' ? 120000 : 15000)]),
+      body: JSON.stringify({ questions: [question] }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
     });
   },
   sample(signal: AbortSignal) {

@@ -11,7 +11,6 @@ from urllib.parse import urlparse
 from openai import APITimeoutError
 
 from . import store
-from .demo import run_demo
 from .pipeline import build_research_pipeline
 from .settings import REPORTS_DIR
 from .store import STAGES, save_run, summary_text, write_lock
@@ -194,7 +193,7 @@ def progress_callback(run, stop=None):
                     })
                     snapshot["tasks"][task["agent_id"]] = {
                         "agent": {"status": "waiting", "elapsed": None},
-                        "search": {"status": "skipped" if run["mode"] == "demo" else "waiting", "elapsed": None, "calls": []},
+                        "search": {"status": "waiting", "elapsed": None, "calls": []},
                     }
             if stage == "classify" and status == "done":
                 for task, classified in zip(run["tasks"], data):
@@ -305,11 +304,8 @@ async def execute_research(run):
     failure = None
     # Một nơi bắt lỗi ở biên tác vụ nền: endpoint vẫn trả được trạng thái lỗi cho UI.
     try:
-        if run["mode"] == "demo":
-            markdown = await run_demo(run["query"], on_progress)
-        else:
-            pipeline = build_research_pipeline(on_progress, write_draft=False, stop=stop)
-            markdown = await pipeline.ainvoke(run["query"], config={"recursion_limit": 60})
+        pipeline = build_research_pipeline(on_progress, write_draft=False, stop=stop)
+        markdown = await pipeline.ainvoke(run["query"], config={"recursion_limit": 60})
         if not isinstance(markdown, str) or not markdown.strip():
             raise ValueError("Pipeline không trả nội dung báo cáo.")
     except asyncio.CancelledError:

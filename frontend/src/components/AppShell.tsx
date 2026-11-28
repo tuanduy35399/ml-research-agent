@@ -1,7 +1,7 @@
 import { BookOpenText, ChevronRight, ClipboardList, FlaskConical, GitBranch, Menu, Plus, Search, Telescope, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { hrefFor, type Page } from '../state/useRoute';
-import type { Health, ResearchRun, RunMode } from '../types';
+import type { ResearchRun } from '../types';
 import { sessionTitle, SessionOptions, type SessionAction } from './SessionHistory';
 
 const navigation = [
@@ -11,7 +11,7 @@ const navigation = [
   { page: 'reports', label: 'Reports', icon: BookOpenText },
 ] as const;
 
-export function AppShell({ page, run, recent, onNew, onSessionAction, children, mode, onModeChange, health }: { page: Page; run?: ResearchRun; recent: ResearchRun[]; onNew: () => void; onSessionAction: (action: SessionAction) => void; children: ReactNode; mode: RunMode; onModeChange: (mode: RunMode) => void; health: Health | null }) {
+export function AppShell({ page, run, recent, onNew, onSessionAction, children, ready, missingKeys }: { page: Page; run?: ResearchRun; recent: ResearchRun[]; onNew: () => void; onSessionAction: (action: SessionAction) => void; children: ReactNode; ready: boolean; missingKeys: string[] }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const closeTrigger = useRef<HTMLButtonElement>(null);
@@ -87,14 +87,10 @@ export function AppShell({ page, run, recent, onNew, onSessionAction, children, 
       <div className="topbar">
         <button ref={menuTrigger} className="icon-button mobile-menu" aria-label="Mở điều hướng" aria-controls="workspace-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu size={21} /></button>
         <div className="breadcrumb"><span>Không gian nghiên cứu</span><ChevronRight size={14} aria-hidden="true" /><strong>{pageLabel}</strong></div>
-        <div className="topbar-mode">
+        {/* <div className="topbar-mode">
           <span className="mode-dot" aria-hidden="true" />
-          {run ? <span>{run.mode === 'demo' ? 'Phiên demo' : 'API thật'}</span> : <select aria-label="Chế độ xử lý" value={mode} disabled={!health} onChange={(event) => onModeChange(event.target.value as RunMode)}>
-            <option value="demo">Demo · không cần API</option>
-            <option value="live">API thật</option>
-          </select>}
-          {!run && mode === 'live' && health && !health.liveReady && <span title={`Thiếu: ${health.missingKeys.join(', ')}`}>Chưa cấu hình đủ</span>}
-        </div>
+          <span title={missingKeys.length ? `Thiếu: ${missingKeys.join(', ')}` : undefined}>{ready ? 'API thật · sẵn sàng' : 'API thật · chưa cấu hình'}</span>
+        </div> */}
       </div>
       <main tabIndex={-1} id="main-content">{children}</main>
     </div>

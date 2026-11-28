@@ -13,7 +13,6 @@ RESULTS_DIR = PROJECT_DIR / os.getenv("ML_RESULTS_DIR", "ML/ml_results")
 DATA_DIR = PROJECT_DIR / os.getenv("RESEARCH_DATA_DIR", "agent_service/data")
 REPORTS_DIR = DATA_DIR / "reports"
 RUNS_DIR = DATA_DIR / "runs"
-DEFAULT_MODE = os.getenv("RESEARCH_MODE", "demo")
 
 
 @dataclass(frozen=True)

@@ -18,29 +18,3 @@ SEARCH_POLICIES = {
     "Family & Relationships": "Ưu tiên nghiên cứu tâm lý và tổ chức tư vấn; trình bày bối cảnh và giới hạn.",
     "Politics & Government": "Ưu tiên văn bản gốc và cổng thông tin cơ quan nhà nước; ghi rõ quốc gia và thời điểm.",
 }
-
-# Chỉ dùng cho demo khi chưa có Jina API. Không phải kết quả của model SVM.
-DEMO_KEYWORDS = {
-    "Health": ["y tế", "sức khỏe", "bệnh", "bác sĩ", "health", "medical"],
-    "Education & Reference": ["giáo dục", "giáo viên", "sinh viên", "học sinh", "education", "teacher"],
-    "Business & Finance": ["kinh tế", "chi phí", "tài chính", "thị trường", "economic", "finance", "cost"],
-    "Science & Mathematics": ["khoa học", "toán", "pin", "vật lý", "science", "batter", "lithium"],
-    "Computers & Internet": ["công nghệ", "phần mềm", "máy tính", "agent", " ai ", "computer", "software"],
-    "Sports": ["thể thao", "bóng đá", "sports", "football"],
-    "Entertainment & Music": ["âm nhạc", "phim", "music", "movie"],
-    "Family & Relationships": ["gia đình", "quan hệ", "family", "relationship"],
-    "Politics & Government": ["chính phủ", "chính trị", "government", "politic"],
-}
-
-
-def demo_topic(question):
-    text = " " + question.lower() + " "
-    selected = "Society & Culture"
-    first_position = len(text)
-    for topic, keywords in DEMO_KEYWORDS.items():
-        for keyword in keywords:
-            position = text.find(keyword)
-            if 0 <= position < first_position:
-                selected = topic
-                first_position = position
-    return selected

@@ -59,7 +59,6 @@ export function workflowGroups(run?: ResearchRun): WorkflowGroup[] {
   const snapshot = run?.snapshot;
   const stages = snapshot?.stages;
   const tasks = run?.tasks ?? [];
-  const demo = run?.mode === 'demo';
   const recorded = (step?: StepState) => snapshot ? step ?? (snapshot.status === 'cancelled' ? skipped : waiting) : undefined;
   const questions = tasks.map((task, i) => (i + 1) + '. ' + task.question).join('\n\n');
   const english = tasks.map((task, i) => (i + 1) + '. ' + (task.englishQuestion ?? task.question)).join('\n\n');
@@ -80,10 +79,10 @@ export function workflowGroups(run?: ResearchRun): WorkflowGroup[] {
       queued: snapshot?.status === 'running' && parallelSlotsBusy && state?.agent.status === 'waiting',
       tool: {
         id: 'search-' + task.id, kind: 'tool', title: 'Tavily', role: 'Tìm kiếm web cho nhánh ' + (index + 1),
-        state: demo ? skipped : state?.search,
+        state: state?.search,
         calls, sources, search,
         searchEndReason: state?.agent.searchEndReason,
-        output: demo ? 'Phiên demo bỏ qua tìm kiếm web.' : !calls
+        output: !calls
           ? 'Phiên cũ chưa ghi nhận riêng từng lần gọi công cụ.'
           : !calls.length && state?.search.status === 'skipped' ? 'Agent kết thúc mà không gọi công cụ.' : undefined,
       },
@@ -100,17 +99,17 @@ export function workflowGroups(run?: ResearchRun): WorkflowGroup[] {
     { title: 'Lập kế hoạch và phân loại', nodes: [
       { id: 'query', kind: 'input', title: 'Câu hỏi', role: 'Yêu cầu từ người dùng', output: run?.query,
         state: run ? { status: 'done', elapsed: null, startedAt: run.startedAt } : undefined },
-      { id: 'planner', kind: 'llm', title: demo ? 'Lập kế hoạch demo' : 'LLM Planner', role: 'Tách câu hỏi và giao vai trò',
+      { id: 'planner', kind: 'llm', title: 'LLM Planner', role: 'Tách câu hỏi và giao vai trò',
         state: recorded(plan), input: run?.query, output: questions || undefined },
       { id: 'questions', kind: 'data', title: 'Câu hỏi con', role: 'Đầu ra của bước lập kế hoạch', output: questions || undefined,
         summary: tasks.length ? tasks.length + ' câu hỏi' : undefined,
         state: plan?.status === 'done' ? { status: 'done', elapsed: null, endedAt: plan.endedAt }
           : recorded(plan?.status === 'cancelled' || plan?.status === 'skipped' ? skipped : undefined) },
-      { id: 'embedding', kind: 'ml', title: 'Embedding', role: demo ? 'Demo bỏ qua Jina' : 'Jina · vector theo lô',
-        state: demo ? skipped : recorded(stages?.embedding), input: demo ? undefined : english || undefined,
+      { id: 'embedding', kind: 'ml', title: 'Embedding', role: 'Jina · vector theo lô',
+        state: recorded(stages?.embedding), input: english || undefined,
         summary: stages?.embedding.dimensions ? stages.embedding.dimensions.toLocaleString('vi-VN') + ' chiều' : undefined },
-      { id: 'classification', kind: 'ml', title: demo ? 'Phân loại từ khóa' : 'Phân loại SVM', role: 'Gán nhãn chủ đề theo lô',
-        state: recorded(stages?.classify), input: demo ? questions || undefined : 'Vector của từng câu hỏi trong lô.', output: labels },
+      { id: 'classification', kind: 'ml', title: 'Phân loại SVM', role: 'Gán nhãn chủ đề theo lô',
+        state: recorded(stages?.classify), input: 'Vector của từng câu hỏi trong lô.', output: labels },
     ] },
     { title: 'Nghiên cứu theo nhánh', nodes: channels,
       empty: run && !channels.length ? snapshot?.status === 'error' || snapshot?.status === 'cancelled'
@@ -118,7 +117,7 @@ export function workflowGroups(run?: ResearchRun): WorkflowGroup[] {
     { title: 'Tổng hợp và báo cáo', nodes: [
       { id: 'aggregation', kind: 'data', title: 'Gộp kết quả', role: 'Tóm tắt và tệp từ các Agent',
         state: recorded(snapshot?.aggregation), output: snapshot?.aggregation?.status === 'done' ? tasks.length + ' kết quả đã gộp.' : undefined },
-      { id: 'report', kind: 'agent', title: demo ? 'Tạo báo cáo demo' : 'Report Agent', role: 'Research Lead tổng hợp phát hiện',
+      { id: 'report', kind: 'agent', title: 'Report Agent', role: 'Research Lead tổng hợp phát hiện',
         state: recorded(stages?.report), input: 'Câu hỏi gốc và kết quả nghiên cứu đã gộp.' },
       { id: 'final', kind: 'output', title: 'Báo cáo cuối', role: 'Markdown và nguồn tham khảo',
         state: snapshot?.status === 'done' ? { status: 'done', elapsed: null, endedAt: stages?.report.endedAt } : recorded(),

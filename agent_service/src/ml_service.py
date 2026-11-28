@@ -8,7 +8,7 @@ import numpy as np
 
 from ML.topic_classifier import TopicClassifier, embed_questions
 from .settings import RESULTS_DIR
-from .topics import TOPIC_NAMES, SEARCH_POLICIES, demo_topic
+from .topics import SEARCH_POLICIES
 
 
 @lru_cache(maxsize=1)
@@ -55,17 +55,7 @@ def get_overview():
     }
 
 
-def classify_questions(questions, mode):
-    if mode == "demo":
-        results = []
-        for question in questions:
-            topic = demo_topic(question)
-            results.append({
-                "question": question, "topic_id": TOPIC_NAMES.index(topic),
-                "topic": topic, "vector": [], "search_policy": SEARCH_POLICIES[topic],
-            })
-        return {"mode": "demo", "model": None, "predictions": results}
-
+def classify_questions(questions):
     classifier = get_classifier()
     vectors = embed_questions(
         questions, config=classifier.embedding_config,

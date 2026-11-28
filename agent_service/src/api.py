@@ -3,7 +3,6 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from typing import Literal
 from uuid import UUID
 
 import requests
@@ -11,16 +10,17 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import ml_service, store
 from .research_service import execute_research, fail_run, finish_cancellation, rename_run, request_cancellation
-from .settings import DEFAULT_MODE, PROJECT_DIR, REPORTS_DIR, RESULTS_DIR, missing_api_keys
+from .settings import PROJECT_DIR, REPORTS_DIR, RESULTS_DIR, missing_api_keys
 
 
 class ResearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     query: str = Field(min_length=8, max_length=1200)
-    mode: Literal["demo", "live"] = "demo"
     requestId: UUID | None = None
 
     @field_validator("query", mode="before")
@@ -30,8 +30,9 @@ class ResearchRequest(BaseModel):
 
 
 class PredictionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     questions: list[str] = Field(min_length=1, max_length=5)
-    mode: Literal["demo", "live"] = "demo"
 
     @field_validator("questions")
     @classmethod
@@ -98,8 +99,7 @@ def require_run(run_id):
 def health():
     missing = missing_api_keys()
     return {
-        "status": "ok", "defaultMode": DEFAULT_MODE,
-        "liveReady": not missing and (RESULTS_DIR / "topic_classifier.joblib").exists(),
+        "status": "ok", "ready": not missing and (RESULTS_DIR / "topic_classifier.joblib").exists(),
         "missingKeys": missing,
         "modelReady": (RESULTS_DIR / "topic_classifier.joblib").exists(),
     }
@@ -114,17 +114,16 @@ def list_research():
 def start_research(body: ResearchRequest, background_tasks: BackgroundTasks):
     with store.write_lock:
         if body.requestId and (existing := store.get_run(str(body.requestId))):
-            if (existing["query"], existing["mode"]) != (body.query, body.mode):
+            if existing["query"] != body.query:
                 raise HTTPException(409, "Mã yêu cầu đã được dùng cho câu hỏi khác.")
             return existing
         if body.requestId and store.was_deleted(body.requestId):
             raise HTTPException(409, "Phiên của yêu cầu này đã bị xóa.")
-        if body.mode == "live":
-            missing = missing_api_keys()
-            if missing:
-                raise HTTPException(503, "Chưa cấu hình: " + ", ".join(missing))
-            require_model()
-        run = store.create_run(body.query, body.mode, body.requestId)
+        missing = missing_api_keys()
+        if missing:
+            raise HTTPException(503, "Chưa cấu hình: " + ", ".join(missing))
+        require_model()
+        run = store.create_run(body.query, body.requestId)
     background_tasks.add_task(execute_research, run)
     return run
 
@@ -207,11 +206,10 @@ def saved_prediction():
 
 @app.post("/api/ml/predict")
 async def predict(body: PredictionRequest):
-    if body.mode == "live":
-        if not (os.getenv("JINA_API_KEY") or os.getenv("JINA_AI_API_TOKEN")):
-            raise HTTPException(503, "Chưa cấu hình JINA_API_KEY. Chọn demo hoặc dùng mẫu đã embedding.")
-        require_model()
-    return await asyncio.to_thread(ml_service.classify_questions, body.questions, body.mode)
+    if not (os.getenv("JINA_API_KEY") or os.getenv("JINA_AI_API_TOKEN")):
+        raise HTTPException(503, "Chưa cấu hình JINA_API_KEY. Điền key trong .env rồi thử lại.")
+    require_model()
+    return await asyncio.to_thread(ml_service.classify_questions, body.questions)
 
 
 # Sau npm run build, cùng FastAPI phục vụ cả giao diện lẫn endpoint.
