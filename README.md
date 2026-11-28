@@ -46,16 +46,6 @@
 - **Phân loại:** Jina Embeddings v5 Text Small và SVM của scikit-learn.
 - **Lưu phiên:** JSON cục bộ; báo cáo xuất Markdown.
 
-## Sơ đồ  kiến trúc
-
-*Sơ đồ mô tả giai đoạn huấn luyện mô hình*
-
-![Sơ đồ mô tả giai đoạn huấn luyện mô hình](docs/images/train_model_phase.png)
-
-*Sơ đồ kiến trúc hệ thống multi-agent*
-
-![Sơ đồ kiến trúc hệ thống multi-agent](docs/images/architecture_chart.png)
-
 ## Cài đặt và cấu hình
 
 Yêu cầu Python **3.12**, Node.js **22.12 trở lên** và `uv`.
@@ -115,6 +105,16 @@ npm --prefix frontend run dev
 ```
 
 Mở http://127.0.0.1:5173/. Vite chuyển tiếp request `/api` đến FastAPI.
+
+## Sơ đồ  kiến trúc
+
+*Sơ đồ mô tả giai đoạn huấn luyện mô hình*
+
+![Sơ đồ mô tả giai đoạn huấn luyện mô hình](docs/images/train_model_phase.png)
+
+*Sơ đồ kiến trúc hệ thống multi-agent*
+
+![Sơ đồ kiến trúc hệ thống multi-agent](docs/images/architecture_chart.png)
 
 ## Luồng xử lý
 
