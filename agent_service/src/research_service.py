@@ -117,6 +117,7 @@ def record_step(step, status, metadata=None):
     return True
 
 
+# Đổi sự kiện pipeline thành snapshot tiến độ cho Workflow.
 def progress_callback(run, stop=None):
     def record(stage, status, data):
         snapshot = run["snapshot"]
@@ -185,6 +186,7 @@ def progress_callback(run, stop=None):
             if status == "running":
                 snapshot["activeStage"] = stage
             if stage == "plan" and status == "done":
+                # Sau Planner, các nhánh hiện trên Workflow ở trạng thái chờ.
                 for task in data:
                     run["tasks"].append({
                         "id": task["agent_id"], "question": task["sub_query"],

@@ -1,5 +1,8 @@
 import type { ResearchRun, SearchCall, Source, StepState } from '../types';
 
+declare const __WORKFLOW_SEARCH_LIMIT__: number | null;
+declare const __WORKFLOW_PARALLEL_AGENTS__: number | null;
+
 type Kind = 'input' | 'llm' | 'data' | 'ml' | 'agent' | 'tool' | 'output';
 
 export type WorkflowNode = {
@@ -7,19 +10,19 @@ export type WorkflowNode = {
   kind: Kind;
   title: string;
   role: string;
-  state?: StepState;
+  state: StepState;
   input?: string;
   output?: string;
   summary?: string;
+  predictions?: { agent: string; question: string; topic: string }[];
   sources?: Source[];
   calls?: SearchCall[];
   search?: ReturnType<typeof workflowMetrics>;
+  searchLimit?: number;
   searchEndReason?: string;
   queued?: boolean;
   tool?: WorkflowNode;
 };
-
-export type WorkflowGroup = { title: string; nodes: WorkflowNode[]; empty?: string };
 
 const waiting: StepState = { status: 'waiting', elapsed: null };
 const skipped: StepState = { status: 'skipped', elapsed: null };
@@ -55,125 +58,115 @@ export function workflowMetrics(run: ResearchRun, taskId?: string) {
   };
 }
 
-export function workflowGroups(run?: ResearchRun): WorkflowGroup[] {
-  const snapshot = run?.snapshot;
-  const stages = snapshot?.stages;
-  const tasks = run?.tasks ?? [];
-  const recorded = (step?: StepState) => snapshot ? step ?? (snapshot.status === 'cancelled' ? skipped : waiting) : undefined;
+export function workflowGroups(run: ResearchRun) {
+  const { snapshot, tasks } = run;
+  const { stages } = snapshot;
+  const recorded = (step?: StepState) => step ?? (snapshot.status === 'cancelled' ? skipped : waiting);
   const questions = tasks.map((task, i) => (i + 1) + '. ' + task.question).join('\n\n');
-  const english = tasks.map((task, i) => (i + 1) + '. ' + (task.englishQuestion ?? task.question)).join('\n\n');
-  const labels = stages?.classify.status === 'done' ? tasks.map((task, i) => (i + 1) + '. ' + task.topic).join('\n') : undefined;
-  const parallelSlotsBusy = stages?.agents.status === 'running'
-    && Object.values(snapshot?.tasks ?? {}).filter(({ agent }) => agent.status === 'running').length >= 2;
-  const channels = tasks.map((task, index): WorkflowNode => {
-    const state = snapshot?.tasks[task.id];
+  const english = tasks.flatMap((task, i) => task.englishQuestion ? [(i + 1) + '. ' + task.englishQuestion] : []).join('\n\n');
+  const classified = stages.classify.status === 'done';
+  // Hết slot chạy thì nhánh chưa bắt đầu hiện "Chờ đến lượt".
+  const parallelSlotsBusy = __WORKFLOW_PARALLEL_AGENTS__ !== null && stages.agents.status === 'running'
+    && Object.values(snapshot.tasks).filter(({ agent }) => agent.status === 'running').length >= __WORKFLOW_PARALLEL_AGENTS__;
+  // Mỗi nhiệm vụ backend lưu tương ứng một ô Research Agent.
+  const agents = tasks.map((task, index): WorkflowNode => {
+    const state = snapshot.tasks[task.id];
     const sourceIds = new Set(task.retrievedSourceIds ?? task.sourceIds);
-    const sources = run?.report.sources.filter((source) => sourceIds.has(source.id));
+    const sources = run.report.sources.filter((source) => sourceIds.has(source.id));
     const calls = state?.search.calls;
-    const search = run ? workflowMetrics(run, task.id) : undefined;
+    const search = workflowMetrics(run, task.id);
+    const hasCurrentBudget = __WORKFLOW_SEARCH_LIMIT__ !== null
+      && (search.providerCalls === undefined || search.providerCalls <= __WORKFLOW_SEARCH_LIMIT__);
     return {
       id: task.id, kind: 'agent', title: 'Research Agent ' + (index + 1),
       role: task.role, state: recorded(state?.agent), input: task.question,
-      output: task.summary || undefined, summary: labels ? task.topic : undefined, sources, search,
+      output: task.summary || undefined, summary: classified ? task.topic : undefined, sources, search, calls,
       searchEndReason: state?.agent.searchEndReason,
-      queued: snapshot?.status === 'running' && parallelSlotsBusy && state?.agent.status === 'waiting',
+      queued: snapshot.status === 'running' && parallelSlotsBusy && state?.agent.status === 'waiting',
       tool: {
         id: 'search-' + task.id, kind: 'tool', title: 'Tavily', role: 'Tìm kiếm web cho nhánh ' + (index + 1),
-        state: state?.search,
-        calls, sources, search,
+        state: recorded(state?.search), calls, sources, search,
+        searchLimit: hasCurrentBudget ? __WORKFLOW_SEARCH_LIMIT__ ?? undefined : undefined,
         searchEndReason: state?.agent.searchEndReason,
         output: !calls
-          ? 'Phiên cũ chưa ghi nhận riêng từng lần gọi công cụ.'
+          ? 'Phiên này chưa ghi nhận riêng từng lần gọi công cụ.'
           : !calls.length && state?.search.status === 'skipped' ? 'Agent kết thúc mà không gọi công cụ.' : undefined,
       },
     };
   });
-  if (!run) channels.push({
-    id: 'agent', kind: 'agent', title: 'Research Agents', role: 'Các nhánh chạy song song',
-    input: 'Câu hỏi được phân công, vai trò và nhãn chủ đề.', output: 'Tóm tắt và tệp nghiên cứu của từng nhánh.',
-    tool: { id: 'search-agent', kind: 'tool', title: 'Tavily', role: 'Công cụ tìm kiếm web',
-      input: 'Truy vấn do Research Agent tạo.', output: 'Kết quả tìm kiếm và URL trả về cho Agent.' },
-  });
-  const plan = stages?.plan;
-  return [
-    { title: 'Lập kế hoạch và phân loại', nodes: [
-      { id: 'query', kind: 'input', title: 'Câu hỏi', role: 'Yêu cầu từ người dùng', output: run?.query,
-        state: run ? { status: 'done', elapsed: null, startedAt: run.startedAt } : undefined },
-      { id: 'planner', kind: 'llm', title: 'LLM Planner', role: 'Tách câu hỏi và giao vai trò',
-        state: recorded(plan), input: run?.query, output: questions || undefined },
-      { id: 'questions', kind: 'data', title: 'Câu hỏi con', role: 'Đầu ra của bước lập kế hoạch', output: questions || undefined,
-        summary: tasks.length ? tasks.length + ' câu hỏi' : undefined,
-        state: plan?.status === 'done' ? { status: 'done', elapsed: null, endedAt: plan.endedAt }
-          : recorded(plan?.status === 'cancelled' || plan?.status === 'skipped' ? skipped : undefined) },
-      { id: 'embedding', kind: 'ml', title: 'Embedding', role: 'Jina · vector theo lô',
-        state: recorded(stages?.embedding), input: english || undefined,
-        summary: stages?.embedding.dimensions ? stages.embedding.dimensions.toLocaleString('vi-VN') + ' chiều' : undefined },
-      { id: 'classification', kind: 'ml', title: 'Phân loại SVM', role: 'Gán nhãn chủ đề theo lô',
-        state: recorded(stages?.classify), input: 'Vector của từng câu hỏi trong lô.', output: labels },
-    ] },
-    { title: 'Nghiên cứu theo nhánh', nodes: channels,
-      empty: run && !channels.length ? snapshot?.status === 'error' || snapshot?.status === 'cancelled'
-        ? 'Phiên chưa tạo nhánh.' : 'Nhánh xuất hiện sau khi có kế hoạch.' : undefined },
-    { title: 'Tổng hợp và báo cáo', nodes: [
-      { id: 'aggregation', kind: 'data', title: 'Gộp kết quả', role: 'Tóm tắt và tệp từ các Agent',
-        state: recorded(snapshot?.aggregation), output: snapshot?.aggregation?.status === 'done' ? tasks.length + ' kết quả đã gộp.' : undefined },
-      { id: 'report', kind: 'agent', title: 'Report Agent', role: 'Research Lead tổng hợp phát hiện',
-        state: recorded(stages?.report), input: 'Câu hỏi gốc và kết quả nghiên cứu đã gộp.' },
-      { id: 'final', kind: 'output', title: 'Báo cáo cuối', role: 'Markdown và nguồn tham khảo',
-        state: snapshot?.status === 'done' ? { status: 'done', elapsed: null, endedAt: stages?.report.endedAt } : recorded(),
-        output: snapshot?.status === 'done' ? run?.report.title : undefined, sources: snapshot?.status === 'done' ? run?.report.sources : undefined },
-    ] },
+  const plan = stages.plan;
+  const query: WorkflowNode = {
+    id: 'query', kind: 'input', title: 'Câu hỏi', role: 'User input', input: run.query,
+    state: { status: 'done', elapsed: null, startedAt: run.startedAt },
+  };
+  const planning: WorkflowNode[] = [
+    { id: 'planner', kind: 'llm', title: 'LLM Planner', role: 'Phân tích yêu cầu',
+      state: plan, input: run.query, output: questions || undefined },
+    { id: 'questions', kind: 'data', title: 'Câu hỏi con', role: 'Đầu ra của bước lập kế hoạch',
+      output: questions || undefined, summary: plan.status === 'done' ? tasks.length + ' câu hỏi' : undefined,
+      state: plan.status === 'done' ? { status: 'done', elapsed: null, endedAt: plan.endedAt }
+        : recorded(plan.status === 'cancelled' || plan.status === 'skipped' ? skipped : undefined) },
   ];
+  const embedding: WorkflowNode = {
+    id: 'embedding', kind: 'ml', title: 'Embedding', role: 'Jina chuyển câu hỏi thành vector',
+    state: stages.embedding, input: english || undefined,
+  };
+  const classification: WorkflowNode = {
+    id: 'classification', kind: 'ml', title: 'SVM', role: 'Phân loại chủ đề để định hướng từng Research Agent',
+    state: stages.classify, input: 'Vector embedding của từng câu hỏi con.',
+    predictions: classified ? agents.map((agent, index) => ({
+      agent: agent.title, question: tasks[index].question, topic: tasks[index].topic,
+    })) : undefined,
+  };
+  const report: WorkflowNode[] = [
+    { id: 'aggregation', kind: 'data', title: 'Gộp kết quả', role: 'Dữ liệu các nhánh',
+      state: recorded(snapshot.aggregation), output: snapshot.aggregation?.status === 'done' ? tasks.length + ' kết quả đã gộp.' : undefined },
+    { id: 'report', kind: 'agent', title: 'Report Agent', role: 'Tổng hợp nội dung',
+      state: stages.report, input: 'Câu hỏi gốc và kết quả nghiên cứu đã gộp.' },
+    { id: 'final', kind: 'output', title: 'Báo cáo cuối', role: 'Markdown và nguồn',
+      state: snapshot.status === 'done' ? { status: 'done', elapsed: null, endedAt: stages.report.endedAt } : recorded(),
+      output: snapshot.status === 'done' ? run.report.title : undefined, sources: snapshot.status === 'done' ? run.report.sources : undefined },
+  ];
+  return { query, planning, embedding, classification, agents, report };
 }
 
-export const workflowNodeWidth = 164;
-type Position = { node: WorkflowNode; x: number; y: number; height: number };
-type Edge = { path: string; active: boolean; arrow?: boolean };
+type Point = { x: number; y: number };
+export type NetworkCard = Point & { width: number; height: number };
+export type NetworkEdge = {
+  id: string; source: string; target: string;
+  direction: 'input' | 'embedding' | 'classification' | 'artifact' | 'outbound' | 'return';
+  from: Point; to: Point; path: string;
+};
 
-export function workflowLayout(groups: WorkflowGroup[], live: boolean) {
-  const gap = 21;
-  const width = Math.max(...groups.map(({ nodes }) => nodes.length)) * (workflowNodeWidth + gap) - gap + 40;
-  const bands = groups.map(({ title, nodes, empty }, index) => ({
-    title, empty, y: [10, 143, 308][index], height: index === 1 ? 137 : 105, nodes,
-  }));
-  const rows = bands.map(({ nodes, y }) => nodes.map((node, index): Position => ({
-    node, x: width / 2 + (index - (nodes.length - 1) / 2) * (workflowNodeWidth + gap) - workflowNodeWidth / 2,
-    y: y + 27, height: node.tool ? 103 : 70,
-  })));
-  const edges: Edge[] = [];
-  const center = ({ x }: Position) => x + workflowNodeWidth / 2;
-  const moving = (from: Position, to: Position) => live && to.node.state?.status === 'running'
-    && (from.node.state?.status === 'done' || from.node.state?.status === 'skipped');
+export function workflowLayout(cards: Map<string, NetworkCard>, agentIds: string[]) {
+  const port = (card: NetworkCard, side: 'left' | 'right', branch = 0, total = 1): Point => ({
+    x: card.x + (side === 'right' ? card.width : 0),
+    y: card.y + card.height / 2 + (branch - (total - 1) / 2) * Math.min(38, (card.height - 32) / Math.max(1, total - 1)),
+  });
+  const edge = (source: string, target: string, direction: NetworkEdge['direction'], branch = 0): NetworkEdge[] => {
+    const start = cards.get(source);
+    const end = cards.get(target);
+    if (!start || !end) return [];
+    const artifact = direction === 'artifact';
+    const from = artifact ? { x: start.x + start.width / 2, y: start.y + start.height }
+      : direction === 'outbound' ? port(start, 'right', branch, agentIds.length) : port(start, 'right');
+    const to = artifact ? { x: end.x + end.width / 2, y: end.y }
+      : direction === 'return' ? port(end, 'left', branch, agentIds.length) : port(end, 'left');
+    const reach = artifact ? (to.y - from.y) * .57 : (to.x - from.x) * .57;
+    const controls = artifact ? `${from.x},${from.y + reach} ${to.x},${to.y - reach}`
+      : `${from.x + reach},${from.y} ${to.x - reach},${to.y}`;
+    return [{ id: source + ':' + target, direction, source, target, from, to,
+      path: `M${from.x},${from.y} C${controls} ${to.x},${to.y}` }];
+  };
 
-  for (const [index, row] of rows.entries()) {
-    if (index !== 1) row.slice(1).forEach((to, i) => {
-      const from = row[i];
-      const y = from.y + from.height / 2;
-      edges.push({ path: `M${from.x + workflowNodeWidth},${y} H${to.x - 2}`, active: moving(from, to), arrow: true });
-    });
-  }
-
-  for (const [from, to] of [[rows[0].slice(-1), rows[1]], [rows[1], rows[2].slice(0, 1)]]) {
-    if (!from.length || !to.length) continue;
-    const startY = from[0].y + from[0].height;
-    const endY = to[0].y - 2;
-    const busY = (startY + endY) / 2;
-    const transfers = from.flatMap((source) => to.map((target) => ({ source, target, active: moving(source, target) })));
-    from.forEach((source) => edges.push({
-      path: `M${center(source)},${startY} V${busY}`, active: transfers.some((edge) => edge.source === source && edge.active),
-    }));
-    to.forEach((target) => edges.push({
-      path: `M${center(target)},${busY} V${endY}`, active: transfers.some((edge) => edge.target === target && edge.active), arrow: true,
-    }));
-    const stops = [...new Set([...from, ...to].map(center))].sort((a, b) => a - b);
-    stops.slice(1).forEach((right, i) => {
-      const left = stops[i];
-      const crossing = transfers.filter(({ source, target }) => Math.min(center(source), center(target)) <= left
-        && Math.max(center(source), center(target)) >= right);
-      const forward = center(crossing[0].source) < center(crossing[0].target);
-      edges.push({ path: `M${forward ? left : right},${busY} H${forward ? right : left}`, active: crossing.some((edge) => edge.active) });
-    });
-  }
-
-  return { width, height: 423, positioned: rows.flat(), edges, bands };
+  return [
+    ...edge('query', 'planning', 'input'),
+    ...edge('planning', 'embedding', 'embedding'),
+    ...edge('embedding', 'classification', 'classification'),
+    ...edge('model-artifact', 'classification', 'artifact'),
+    ...agentIds.flatMap((id, index) => [
+      ...edge('classification', id, 'outbound', index),
+      ...edge(id, 'report-studio', 'return', index),
+    ]),
+  ];
 }

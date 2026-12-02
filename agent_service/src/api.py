@@ -124,6 +124,7 @@ def start_research(body: ResearchRequest, background_tasks: BackgroundTasks):
             raise HTTPException(503, "Chưa cấu hình: " + ", ".join(missing))
         require_model()
         run = store.create_run(body.query, body.requestId)
+    # Trả phiên ngay, pipeline tiếp tục chạy nền.
     background_tasks.add_task(execute_research, run)
     return run
 

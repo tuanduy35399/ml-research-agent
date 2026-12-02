@@ -11,7 +11,7 @@ const navigation = [
   { page: 'reports', label: 'Reports', icon: BookOpenText },
 ] as const;
 
-export function AppShell({ page, run, recent, onNew, onSessionAction, children, ready, missingKeys }: { page: Page; run?: ResearchRun; recent: ResearchRun[]; onNew: () => void; onSessionAction: (action: SessionAction) => void; children: ReactNode; ready: boolean; missingKeys: string[] }) {
+export function AppShell({ page, run, recent, onNew, onSessionAction, children }: { page: Page; run?: ResearchRun; recent: ResearchRun[]; onNew: () => void; onSessionAction: (action: SessionAction) => void; children: ReactNode; ready: boolean; missingKeys: string[] }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const closeTrigger = useRef<HTMLButtonElement>(null);

@@ -16,17 +16,28 @@ function Vector({ values }: { values: number[] }) {
 function TrainingPipeline() {
   const [active, setActive] = useState(0);
   const selected = trainingStages[active];
+  const steps = trainingStages.map((step, index) => {
+    const Icon = trainingIcons[index];
+    return <li key={step.id}>
+      <button type="button" aria-pressed={active === index} aria-controls="training-detail" onClick={() => setActive(index)}>
+        <Icon size={18} aria-hidden="true" /><span><small>Bước {index + 1}</small><strong>{step.title}</strong></span>
+      </button>
+      <ArrowRight className="training-arrow" size={15} aria-hidden="true" />
+    </li>;
+  });
+
   return <section className="training-section" aria-labelledby="training-title">
     <div className="section-head"><h2 id="training-title">Pipeline huấn luyện</h2><span>Notebook trên Colab</span></div>
-    <ol className="training-steps" role="list">{trainingStages.map((step, index) => {
-      const Icon = trainingIcons[index];
-      return <li key={step.id}>
-        <button type="button" aria-pressed={active === index} aria-controls="training-detail" onClick={() => setActive(index)}>
-          <Icon size={18} aria-hidden="true" /><span><small>Bước {index + 1}</small><strong>{step.title}</strong></span>
-        </button>
-        {index % 4 !== 3 && <ArrowRight className="training-arrow" size={15} aria-hidden="true" />}
-      </li>;
-    })}</ol>
+    <section className="training-phase" aria-labelledby="training-preparation-title">
+      <h3 id="training-preparation-title">Chuẩn bị dữ liệu và tạo vector</h3>
+      <ol className="training-steps" role="list">{steps.slice(0, 4)}</ol>
+      <p className="training-reuse"><Info size={15} aria-hidden="true" /><span>Nếu dữ liệu và cấu hình embedding không đổi, dùng lại vector đã lưu và <strong>bắt đầu từ bước 5</strong>.</span></p>
+    </section>
+    <section className="training-phase" aria-labelledby="training-model-title">
+      <h3 id="training-model-title">Huấn luyện và đánh giá mô hình</h3>
+      <ol className="training-steps training-model-steps" start={5} role="list">{steps.slice(4, 7)}</ol>
+    </section>
+    <ol className="training-steps training-deployment" start={8} role="list">{steps[7]}</ol>
     <section className="training-detail" id="training-detail" aria-live="polite">
       <div><h3>{selected.title}</h3><p>{selected.description}</p></div>
       <dl><div><dt>Đầu vào</dt><dd>{selected.input}</dd></div><div><dt>Đầu ra</dt><dd>{selected.output}</dd></div></dl>

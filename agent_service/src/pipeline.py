@@ -18,7 +18,7 @@ from .tools import SearchBudget, create_report, tavily_client
 from ML.topic_classifier import embed_questions
 
 
-# Như code ban đầu: chuẩn hóa đầu vào trước khi lập kế hoạch.
+# Đưa câu hỏi chuỗi về khóa user_question mà prompt đọc.
 normalize_input = RunnableLambda(
     lambda x: {"user_question": x} if isinstance(x, str) else x
 )
@@ -26,6 +26,7 @@ normalize_input = RunnableLambda(
 
 def build_research_pipeline(on_progress, *, write_draft=True, stop=None):
     llm = get_llm()
+    # Schema ResearchPlan giới hạn số câu hỏi con theo max_tasks.
     plan_chain = LEADER_PROMPT | llm.with_structured_output(ResearchPlan)
 
     async def plan_questions(user_input):
@@ -56,6 +57,7 @@ def build_research_pipeline(on_progress, *, write_draft=True, stop=None):
             "preview": vectors[0, :8].tolist(),
         })
         on_progress("classify", "running")
+        # SVM đã huấn luyện gán một nhãn chủ đề cho mỗi câu hỏi con.
         labels = classifier.model.predict(vectors)
         for task, label in zip(tasks, labels):
             task["topic"] = classifier.topic_names[int(label)]
@@ -64,6 +66,7 @@ def build_research_pipeline(on_progress, *, write_draft=True, stop=None):
 
     async def research_tasks(tasks):
         on_progress("agents", "running")
+        # Tối đa parallel_agents nhánh chạy cùng lúc trong một phiên.
         slots = asyncio.Semaphore(SEARCH_LIMITS.parallel_agents)
         async with tavily_client() as client:
             budget = SearchBudget(client, stop=stop)
@@ -85,6 +88,7 @@ def build_research_pipeline(on_progress, *, write_draft=True, stop=None):
                     on_progress("task", "done", result)
                     return result
 
+            # Tạo worker cho mọi nhánh, nhánh dư chờ semaphore.
             workers = [asyncio.create_task(research_one_task(task)) for task in tasks]
             try:
                 return await asyncio.gather(*workers)
@@ -96,6 +100,7 @@ def build_research_pipeline(on_progress, *, write_draft=True, stop=None):
     def prepare_report(results):
         on_progress("agents", "done")
         on_progress("aggregation", "running")
+        # Gom tóm tắt và tệp ghi chú để Research Lead viết báo cáo.
         merged = merge_results(results)
         on_progress("aggregation", "done")
         on_progress("report", "running", {"model": llm.model_name} if getattr(llm, "model_name", None) else None)

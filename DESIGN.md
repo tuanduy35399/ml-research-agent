@@ -70,7 +70,7 @@ components:
 
 ## Overview
 
-Workspace Ocean Blue cho sinh viên đặt câu hỏi, theo dõi từng Agent và đọc báo cáo. Người xem có thể chuyển giữa Sơ đồ, Timeline và báo cáo của cùng phiên. ML Dashboard trình bày dữ liệu đánh giá đã xuất từ Colab.
+Workspace Ocean Blue cho sinh viên đặt câu hỏi, theo dõi từng Agent và đọc báo cáo. Người xem có thể chuyển giữa phiên nghiên cứu, sơ đồ thực thi và báo cáo. ML Dashboard trình bày dữ liệu đánh giá đã xuất từ Colab.
 
 ## Colors
 
@@ -96,7 +96,7 @@ Bo 8 px cho control, 14 px cho panel đồ thị, 16 px cho composer. Dùng chun
 
 - Composer có một hành động chính, gợi ý điền sẵn và thông báo lỗi cạnh ô nhập.
 - Phiên nghiên cứu hiển thị các giai đoạn, trạng thái Agent, kết quả và nguồn đã truy xuất nếu có.
-- Workflow xếp các bước thành ba tầng trên desktop và sinh hàng Agent theo số câu hỏi con. Tavily nằm trong nhánh Agent. Timeline mở chi tiết theo nhóm và là chế độ mặc định cho phiên trên điện thoại. Panel chi tiết mở khi chọn bước và có thể thu gọn.
+- Agent Workflow hiển thị năm giai đoạn gồm Đầu vào, Planning, Phân loại ML, Research Agents và Report Studio. Embedding và SVM là hai node riêng. Đường nét đứt từ Trained Model xuống SVM biểu thị quan hệ sử dụng artifact. Các nhánh xếp dọc theo số câu hỏi con và có ngân sách Tavily riêng. Panel chi tiết chỉ mở khi chọn bước.
 - Lịch sử có menu ba chấm, tìm theo tên hoặc câu hỏi và chọn nhiều phiên để xóa. Hộp thoại xác nhận dành cho thao tác dừng và xóa.
 - Pipeline ML dùng nút chọn giai đoạn và giải thích đầu vào, đầu ra. Phép đánh giá thiếu dữ liệu có hướng dẫn về dữ liệu cần thiết.
 - Báo cáo có mục lục, trích dẫn lấy nét tới nguồn, tải Markdown và sao chép.
@@ -105,5 +105,5 @@ Bo 8 px cho control, 14 px cho panel đồ thị, 16 px cho composer. Dùng chun
 
 - Đặt nhãn mô phỏng cạnh số liệu và nội dung minh họa. Luồng trong mã diễn giải cấu trúc Python.
 - Giữ focus rõ, vùng bấm thao tác tối thiểu 24 px và giảm chuyển động theo cài đặt thiết bị.
-- Cạnh chuyển động khi nối tới bước đang chạy. Tôn trọng cài đặt giảm chuyển động.
+- Điểm sáng thể hiện bước đang chạy hoặc sự kiện tổng hợp mới nhận được. Tôn trọng cài đặt giảm chuyển động.
 

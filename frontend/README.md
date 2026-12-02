@@ -29,10 +29,12 @@ uv run uvicorn agent_service.src.api:app --host 127.0.0.1 --port 8000
 
 Mở http://127.0.0.1:8000/. File `standalone.html` được tạo khi build nhưng ứng dụng cần backend HTTP, không mở trực tiếp bằng `file://`.
 
+Workflow đọc giới hạn Tavily mỗi Agent và số nhánh chạy song song từ `agent_service/src/settings.py` lúc build. Build lại frontend khi đổi các giới hạn này.
+
 ## Các màn hình
 
 - **Research:** gửi yêu cầu nghiên cứu, theo dõi các bước và nhánh Agent.
-- **Agent Workflow:** xem sơ đồ hoặc timeline từ trạng thái phiên.
+- **Agent Workflow:** xem mạng thực thi và chọn từng bước để kiểm tra chi tiết.
 - **ML Dashboard:** xem dataset, embedding, đánh giá SVM và gọi Jina để phân loại câu hỏi. Mẫu đã embedding dùng vector thật đã lưu.
 - **Reports:** đọc, tìm, sao chép và tải báo cáo Markdown có nguồn.
 

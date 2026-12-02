@@ -12,24 +12,21 @@ from langchain.messages import HumanMessage
 from langchain.tools import tool
 from langgraph.errors import GraphRecursionError
 from .topics import SEARCH_POLICIES
-#buoc chuan bi plan 
-def prepare_plan(planner: ResearchPlan) -> list[dict]: #tra ve danh sach dict chua cac sub_tasks cho SubAgent
+# Mỗi câu hỏi con thành một nhánh có ID và tệp ghi chú riêng.
+def prepare_plan(planner: ResearchPlan) -> list[dict]:
     return [
         {
-            # lay 1 phan tu lop cha
             "agent_id": f"sub_agent_{index + 1}",
             "role":task.role,
             "sub_query": task.sub_query,
             "english_query": task.english_query,
             "original_question":planner.original_question,
-            #de Python tao them
             "output_file": f"/researches/sub_agent_{index + 1}.md"
         }
         for index, task in enumerate(planner.sub_tasks)
     ] 
 
-# tao 1 con agent
-
+# Nhãn SVM chọn hướng dẫn tìm nguồn cho Agent.
 def build_agent(task: dict, search, on_progress=None):
     formatted_prompt_sub_agent =SUBAGENT_RESEARCH_PROMPT.format(
         role= task["role"], 
@@ -44,6 +41,7 @@ def build_agent(task: dict, search, on_progress=None):
     description = "Tìm kiếm thông tin trên web và trả nội dung cùng URL nguồn."
     call_ids = count(1)
 
+    # Tool tìm web qua Tavily và ghi tiến độ từng lượt.
     async def tracked_search(query: str):
         search.budget.check_stop()
         data = {"agent_id": task["agent_id"], "call_id": next(call_ids)}
@@ -136,12 +134,11 @@ async def run_agent_async(task: dict, on_progress=None, *, search=None) -> dict:
         "searchEndReason": reason,
     }
 
-#gop ket qua lai
+# Gom kết quả các nhánh cùng câu hỏi gốc cho Report Agent.
 def merge_results(sub_results: list[dict]) -> dict:
     shared_files= {}
     summaries= []
     original_question= sub_results[0]["original_question"] 
-    #sub_results[0] lay 1 cai tu phan dau duoc roi tai may cai kia y chang nhau
     for res in sub_results:
         shared_files.update(res["files"])
         summaries.append(f"### Bao cao tu {res['agent_id']}\nNoi dung: {res["summary"]}")
@@ -152,7 +149,7 @@ def merge_results(sub_results: list[dict]) -> dict:
     }
 
 
-#tao file bao cao cuoi cung
+# Lấy nội dung Markdown do Report Agent tạo.
 def extract_final_report(result: dict):
     files = result.get("files", {})
     # Ưu tiên lấy nội dung từ file ảo /final_report.md nếu agent đã gọi write_file

@@ -164,6 +164,7 @@ class AgentSearch:
             if report_attempt:
                 report_attempt(attempts + 1)
             budget.check_stop()
+            # Mỗi lần gửi HTTP tính một lượt Tavily, kể cả retry.
             self.provider_calls += 1
             budget.provider_calls += 1
             attempts += 1
